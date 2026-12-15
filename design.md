@@ -90,6 +90,15 @@ Sections 4 to 7 are the foundation. The product on top matches what commercial a
 observability products offer, plus what only K9-AIF can show. Competitor feature claims are to be
 checked against their own docs before any public comparison.
 
+**Low-friction instrumentation (goal).** Getting data into Signals must take minutes, not code.
+- Application built on K9-AIF: one config line, `signals: {enabled: true}`, with the sink and
+  endpoint from environment defaults. No code change.
+- Other frameworks: point their OpenTelemetry exporter at the Signals endpoint (one environment
+  variable). Kafka and log sources: one mapping file per app, no code.
+- Test: a new app shows up in Signals, with its agents and LLM calls, within five minutes of its
+  first request, following only the README. Run it on DAS and on one app not built on K9-AIF before
+  release.
+
 **Standards first.** Events also export as OpenTelemetry spans using the OTel GenAI semantic
 conventions, so Signals data opens in any OTel tool and Signals can ingest OTel GenAI spans from
 apps not built on K9-AIF (shown with less detail). Not a closed format.
