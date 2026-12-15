@@ -1,0 +1,139 @@
+# K9X Signals: design note (v0.1, for review)
+
+Status: draft, 2026-12-15. Nothing built.
+
+## 1. Purpose
+
+An operational view of what applications built on K9-AIF actually do at run time. For one app
+(das.k9x.ai first) or all of them: which routers, orchestrators, squads and agents ran, the LLM
+calls they made, tokens and latency, what Shield and Guardian blocked, how many requests went to
+HIL and how long people took to decide, and errors. Drill down to one request by `trace_id`.
+
+k9x_dashboard answers "is it up?". k9x_fleet (planned) answers "is the GPU being abused?".
+Signals answers "what did the agents do?".
+
+## 2. What exists (verified 2026-12-15)
+
+| Piece | Where | State |
+|---|---|---|
+| Trace event bus | `k9_aif_abb/k9_utils/trace_events.py` | One callback; events `LLMCall`, `ShieldChain`, `ZeroTrust`, `ToolCallScreen`, `ToolResultScreen`, `OnBehalfOf`, `ModelIntegrity`, `EventGate`, `OriginConflict`, `LiveContext`, filter events. `trace_id` on every event inside `trace_scope()` (1.18.6). |
+| `BaseMonitor` | `k9_monitoring/` | `PrometheusMonitor`, `OTelMonitor`: request/failure/latency only. `grafana_dashboard.json` has no panels. |
+| DAS | `src/k9_dow/runtime/dow_orchestrator_process.py:108` | Registers a trace callback for UI progress only; nothing kept. |
+| HIL | `handle_requires_hil()`, `hil.requests.<queue>` | Publishes the task; emits no trace event. |
+
+## 3. Gaps
+
+1. **No persistent sink.** Without an app callback every event is lost. No shared store.
+2. **One callback only.** `register_trace_callback` holds a single sink, so DAS's UI progress and a
+   Signals sink cannot both be registered.
+3. **HIL not traced.** No event for HIL raised, resumed, or the decision.
+4. **No lifecycle events.** No start/end/error for routers, orchestrators, squads and agents.
+
+## 4. Framework changes (k9-aif 1.40.0, minor: new behaviour, opt-in)
+
+Extend the existing bus; no parallel mechanism.
+
+| Change | Where | Notes |
+|---|---|---|
+| Multiple sinks | `trace_events.py` | `add_trace_sink()` / `remove_trace_sink()`; `register_trace_callback` kept as before (replaces the "default" sink) for compatibility. A failing sink is logged and counted, never breaks the request, never silent. |
+| New event types | `BaseRouter.deliver()`, `BaseOrchestrator.execute_squads()`, `BaseSquad`, `BaseAgent` wrapper | `Lifecycle` `{level: router\|orchestrator\|squad\|agent, name, phase: start\|end\|error, duration_ms?, error?}` |
+| HIL events | `handle_requires_hil()`, resume path, `BaseHILAdapter` | `HIL` `{phase: raised\|resumed, queue, task_id, reason, decision?, wait_ms?}` |
+| App identity | every event | `app` (from config `app.name`) and `ts`. |
+| OOB sinks | new `k9_signals/` package or under `k9_monitoring/` (decide) | `KafkaSignalSink` (topic `k9x.signals.<app>`, via `K9EventBus` ownership rules), `OTelSignalSink` (spans/metrics), `JsonlSignalSink` (local file, dev). Built by a factory from config. |
+| Config | app YAML | `signals: {enabled: false, sink: kafka\|otel\|jsonl, redact: true}` Off by default. |
+| Redaction | sink base | Events carry no prompt or answer text by default; `redact: false` needed to include payloads. |
+| Docs | CAPABILITIES.md row, CLAUDE.md, SKILLS.md recipe, test | Same commit (capability index test). |
+
+Open question A: is a sink a new ABB (`BaseSignalSink`) or a `BaseMonitor` implementation?
+Leaning: `BaseSignalSink`, since a monitor records metrics while a sink records events; the OTel
+sink can reuse `OTelMonitor` internals.
+
+## 5. The app: `k9x_signals` (ecosystem)
+
+Same shape as the other k9x apps: FastAPI backend + one static HTML/JS page, podman, k9x.ai palette.
+
+- **Ingest:** consumer on `k9x.signals.*` writes to Postgres (schema `k9signals`, one `events`
+  table, JSONB body, indexed on `app`, `trace_id`, `type`, `ts`). Retention set in config (default 30 days).
+- **Views:**
+  - Overview per app: requests, LLM calls by model, tokens in/out, p50/p95 latency, Shield blocks
+    by check, HIL raised / pending / decided and median wait, errors. Time range picker.
+  - Agents: table of agents with runs, error rate, mean duration, LLM calls per run.
+  - HIL: counts by queue and decision (read from events; deep link to k9x-hil for the task).
+  - Trace: one `trace_id` as a timeline (router → orchestrator → squads → agents, with LLM, Shield
+    and HIL events in place).
+- **Read-only.** No actions on other apps; links open them in a new tab (k9x_dashboard rule).
+- **Access:** behind Keycloak (realm k9x); not public, since traces show internal agent names.
+- **Dashboard:** add to `apps.yaml` and the ecosystem catalog when deployed.
+
+Open question B: Kafka + own Postgres (above) vs OTel Collector + Grafana/Tempo. Leaning Kafka:
+it is already how K9X apps talk, and HIL/Origin are there. OTel sink stays available for anyone
+with an existing observability stack.
+
+## 6. First consumer: DAS
+
+1. Upgrade DAS to 1.40.0; move its progress callback to `add_trace_sink()`.
+2. `signals.enabled: true, sink: kafka` in DAS config.
+3. Run a job; confirm the overview counts match DAS logs and the HIL database (test, not a claim).
+
+## 7. Order of work
+
+1. Framework: multiple sinks + tests.
+2. Framework: Lifecycle and HIL events + tests.
+3. Framework: sinks + config + docs; release 1.40.0 (Ravi decides PyPI).
+4. App: ingest + Overview + Trace views.
+5. DAS wiring and the count check in section 6.
+6. Agents and HIL views; dashboard + catalog entries.
+
+## 8a. Product scope: commercial grade (Ravi, 2026-12-15: "state of the art, like a commercial product")
+
+Sections 4 to 7 are the foundation. The product on top matches what commercial agent / LLM
+observability products offer, plus what only K9-AIF can show. Competitor feature claims are to be
+checked against their own docs before any public comparison.
+
+**Standards first.** Events also export as OpenTelemetry spans using the OTel GenAI semantic
+conventions, so Signals data opens in any OTel tool and Signals can ingest OTel GenAI spans from
+apps not built on K9-AIF (shown with less detail). Not a closed format.
+
+| Area | Capability |
+|---|---|
+| Traces | Waterfall timeline per `trace_id` across processes (router → orchestrator → squads → agents), LLM, tool, Shield, HIL spans in place; payload view when not redacted; share link to one trace |
+| Sessions | Group traces by user/session/job; replay a job step by step |
+| Live tail | Streaming event view with filters (app, agent, type, blocked only) |
+| Search | Full-text and field filters over events; saved views |
+| Cost and tokens | Tokens and cost per app, agent, model, user; price table per model in config (local models priced by GPU time) |
+| Performance | p50/p95/p99 latency per agent and model, throughput, error rate, SLOs with burn rate |
+| Governance (K9 only) | Shield blocks by check and severity, Guardian verdicts, Zero Trust denies, tool-gate decisions, on-behalf-of calls, model integrity; trend and per-request reason |
+| HIL (K9 only) | Funnel: raised → pending → approved/rejected → resumed; wait-time distribution per queue; deep link to k9x-hil |
+| Model router (K9 only) | Which model the router picked and why, against the alternatives; feeds Arena |
+| Quality / evals | Scores on traces: `K9PromptEvaluator`, LLM judge, human thumbs; run eval sets against datasets; compare two versions |
+| Datasets | Save traces as test cases; export for k9x_testcases / Arena |
+| Prompt and config versions | Each trace records agent YAML / prompt hash and framework version; compare before and after a change |
+| Alerts | Rules on any metric (cost spike, block surge, HIL backlog, error rate, anomaly vs baseline) → Slack, email, or a K9X HIL task |
+| Agent graph | Live map of agents and calls between them, coloured by error / block rate |
+| Multi-app, access | All K9X apps in one place; Keycloak sign-in, roles (viewer, operator, admin), per-app scope; audit log of who viewed payloads |
+| Privacy | Redaction on by default, PII masking via `SensitiveDataLossGuard`, retention per app, delete by trace or user |
+| API and export | REST API, CSV/JSON export, OTel export, Grafana data source |
+| Ops | Self-hosted, one `build-run.sh`, version display + updater (Inspector pattern), sink back-pressure never slows the app |
+
+**Store (revises open question B).** At commercial volume, events belong in a column store
+(ClickHouse is the usual choice for this workload) with Postgres for users, settings, alerts and
+datasets, and Kafka in front for ingest. Start with Postgres alone for the MVP behind a store
+interface, so ClickHouse can follow without changing the app.
+
+**UI.** One modern web app (charts, waterfall, graph), k9x.ai palette, dark-mode option, fast on
+millions of events. Front-end stack is a decision: plain JS (as other k9x apps) vs a built
+framework (React) given the size of this UI. Leaning React for this one.
+
+**Phases.**
+1. MVP: foundation (sections 4 to 7), Overview, Traces, Live tail, Governance, HIL funnel, DAS wired.
+2. Cost, SLOs, alerts → HIL/Slack, agent graph, multi-app + roles.
+3. Evals, datasets, version compare, model-router view, ClickHouse, OTel ingest from non-K9 apps.
+
+## 8. Decisions needed from Ravi
+
+- A: `BaseSignalSink` ABB vs `BaseMonitor` implementation.
+- B: store, see 8a (Postgres MVP behind an interface, ClickHouse later).
+- C: UI stack, plain JS vs React (8a).
+- D: product scope and phases in 8a.
+- Public hostname (e.g. signals.k9x.ai behind Keycloak) or internal only.
+- Timing relative to the IEEE v12 work.

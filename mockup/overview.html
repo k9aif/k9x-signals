@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>K9X Signals · mockup</title>
+<style>
+:root{--b:#2f55a4;--lime:#a3d63a;--ink:#1c2433;--mut:#6b7486;--line:#e6e9ef;--bg:#f6f8fb;--red:#c8423b;--amb:#d99a1e;--grn:#2e9a5b}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+.top{display:flex;align-items:center;gap:18px;background:#fff;border-bottom:1px solid var(--line);padding:10px 20px}
+.logo{font-weight:800;font-size:17px;color:var(--b)}.logo span{border-bottom:3px solid var(--lime)}
+.sel{border:1px solid var(--line);border-radius:6px;padding:5px 10px;background:#fff}
+.sp{flex:1}.live{color:var(--grn);font-weight:600}.live:before{content:"● "}
+.wrap{display:flex}.nav{width:170px;background:#fff;border-right:1px solid var(--line);min-height:1000px;padding:14px 0}
+.nav a{display:block;padding:8px 20px;color:var(--mut);text-decoration:none}.nav a.on{color:var(--b);background:#eef2fa;border-left:3px solid var(--b);font-weight:600}
+.nav h6{margin:14px 20px 4px;font-size:10px;letter-spacing:.08em;color:#9aa2b1}
+main{flex:1;padding:18px 22px}
+h1{font-size:19px;margin:0 0 2px}.sub{color:var(--mut);margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:14px}
+.k{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
+.k .l{color:var(--mut);font-size:11px}.k .v{font-size:22px;font-weight:700;margin:2px 0}.k .d{font-size:11px}
+.up{color:var(--grn)}.dn{color:var(--red)}
+.g{display:grid;gap:12px;margin-bottom:12px}.g2{grid-template-columns:2fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}
+.c{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px}
+.c h3{margin:0 0 10px;font-size:13px}.c h3 small{color:var(--mut);font-weight:400}
+table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--mut);font-weight:500;font-size:11px;border-bottom:1px solid var(--line);padding:5px 4px}
+td{padding:6px 4px;border-bottom:1px solid #f0f2f6}td.n{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:8px;background:#eef2fa;border-radius:4px}.bar i{display:block;height:8px;border-radius:4px;background:var(--b)}
+.pill{font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600}
+.pb{background:#fde8e6;color:var(--red)}.pa{background:#fdf2dc;color:#9a6a0c}.pg{background:#e3f4ea;color:var(--grn)}
+.funnel div{display:flex;align-items:center;gap:8px;margin:6px 0}.funnel span{width:80px;color:var(--mut)}
+.funnel b{display:block;height:22px;border-radius:4px;background:var(--b);color:#fff;font-size:11px;padding:3px 8px}
+.wf{font-size:11px}.wf .r{display:flex;align-items:center;margin:3px 0}.wf .nm{width:220px;white-space:nowrap;overflow:hidden}
+.wf .tr{flex:1;position:relative;height:14px;background:#f6f8fb}.wf .tr i{position:absolute;height:14px;border-radius:3px}
+.note{color:var(--mut);font-size:11px;text-align:right;margin-top:6px}
+</style></head><body>
+<div class="top"><div class="logo"><span>K9X</span> Signals</div>
+<div class="sel">App: <b>DAS · das.k9x.ai</b> ▾</div><div class="sel">Last 24 hours ▾</div><div class="sel">🔍 Search traces, agents, trace_id…</div>
+<div class="sp"></div><span class="live">Live</span><span style="color:var(--mut)">k9-aif 1.40.0 · operator</span></div>
+<div class="wrap"><nav class="nav">
+<a class="on">Overview</a><a>Traces</a><a>Sessions</a><a>Live tail</a>
+<h6>K9 GOVERNANCE</h6><a>Shield &amp; Guardian</a><a>Zero Trust</a><a>Tool gate</a><a>HIL</a>
+<h6>PERFORMANCE</h6><a>Agents</a><a>Models &amp; router</a><a>Cost</a><a>SLOs</a>
+<h6>QUALITY</h6><a>Evaluations</a><a>Datasets</a><a>Versions</a>
+<h6>SETUP</h6><a>Alerts</a><a>Apps</a><a>Access</a></nav>
+<main>
+<h1>Overview · DAS</h1><div class="sub">Routers, orchestrators, squads and agents · illustrative data</div>
+<div class="kpis">
+<div class="k"><div class="l">Requests</div><div class="v">1,284</div><div class="d up">▲ 12% vs yesterday</div></div>
+<div class="k"><div class="l">LLM calls</div><div class="v">18,902</div><div class="d">14.7 per request</div></div>
+<div class="k"><div class="l">Tokens in / out</div><div class="v">41.2M / 3.8M</div><div class="d">GPU time 6h 12m</div></div>
+<div class="k"><div class="l">p95 latency (request)</div><div class="v">48.6 s</div><div class="d dn">▲ 9% · SLO 60 s</div></div>
+<div class="k"><div class="l">Shield blocks</div><div class="v">37</div><div class="d">2.9% of requests</div></div>
+<div class="k"><div class="l">Sent to HIL</div><div class="v">96</div><div class="d">11 pending · median wait 14 min</div></div>
+</div>
+<div class="g g2">
+<div class="c"><h3>Requests and LLM calls <small>per hour</small></h3>
+<svg viewBox="0 0 640 170" width="100%" height="170">
+<g stroke="#eef0f4">'<line x1="30" y1="20" x2="640" y2="20"/><line x1="30" y1="70" x2="640" y2="70"/><line x1="30" y1="120" x2="640" y2="120"/></g>
+<line x1="30" y1="150" x2="640" y2="150" stroke="#cfd5df"/>
+<g fill="#c9d6ef">
+<rect x="36" y="128" width="18" height="22"/><rect x="61" y="134" width="18" height="16"/><rect x="86" y="138" width="18" height="12"/><rect x="111" y="140" width="18" height="10"/><rect x="136" y="136" width="18" height="14"/><rect x="161" y="126" width="18" height="24"/><rect x="186" y="110" width="18" height="40"/><rect x="211" y="92" width="18" height="58"/><rect x="236" y="74" width="18" height="76"/><rect x="261" y="62" width="18" height="88"/><rect x="286" y="58" width="18" height="92"/><rect x="311" y="66" width="18" height="84"/><rect x="336" y="60" width="18" height="90"/><rect x="361" y="54" width="18" height="96"/><rect x="386" y="50" width="18" height="100"/><rect x="411" y="57" width="18" height="93"/><rect x="436" y="70" width="18" height="80"/><rect x="461" y="84" width="18" height="66"/><rect x="486" y="98" width="18" height="52"/><rect x="511" y="108" width="18" height="42"/><rect x="536" y="116" width="18" height="34"/><rect x="561" y="122" width="18" height="28"/><rect x="586" y="126" width="18" height="24"/><rect x="611" y="130" width="18" height="20"/></g>
+<polyline fill="none" stroke="#2f55a4" stroke-width="2.2" points="45,132 70,137 95,140 120,141 145,138 170,130 195,116 220,98 245,80 270,66 295,61 320,70 345,63 370,57 395,52 420,60 445,74 470,88 495,101 520,111 545,118 570,124 595,128 620,132"/>
+<g fill="#c8423b"><circle cx="270" cy="66" r="4"/><circle cx="395" cy="52" r="4"/></g>
+<g font-size="10" fill="#8a93a3"><text x="36" y="164">00:00</text><text x="186" y="164">06:00</text><text x="336" y="164">12:00</text><text x="486" y="164">18:00</text><text x="0" y="24">1.4k</text><text x="0" y="124">200</text></g>
+</svg>
+<div class="note"><span style="color:#c9d6ef">■</span> requests &nbsp; <span style="color:#2f55a4">━</span> LLM calls &nbsp; <span style="color:#c8423b">●</span> alert: Shield block surge</div></div>
+<div class="c"><h3>HIL funnel <small>last 24 h</small></h3>
+<div class="funnel">
+<div><span>Raised</span><b style="width:100%">96</b></div>
+<div><span>Approved</span><b style="width:71%">68</b></div>
+<div><span>Rejected</span><b style="width:18%;background:var(--red)">17</b></div>
+<div><span>Pending</span><b style="width:12%;background:var(--amb)">11</b></div>
+<div><span>Resumed</span><b style="width:70%;background:var(--grn)">67</b></div></div>
+<div class="note">by queue: das.review 71 · das.release 25 → open in K9X HIL ↗</div></div>
+</div>
+<div class="g g3">
+<div class="c"><h3>Agents <small>by runs</small></h3><table>
+<tr><th>Agent</th><th class="n">Runs</th><th class="n">p95</th><th class="n">Err</th></tr>
+<tr><td>K9IntentAgent</td><td class="n">1,284</td><td class="n">1.2 s</td><td class="n">0.1%</td></tr>
+<tr><td>DoclingParser</td><td class="n">1,102</td><td class="n">9.8 s</td><td class="n">1.4%</td></tr>
+<tr><td>K9RetrievalAgent</td><td class="n">1,079</td><td class="n">0.9 s</td><td class="n">0.0%</td></tr>
+<tr><td>K9ContextSynthesizer</td><td class="n">1,061</td><td class="n">14.1 s</td><td class="n">0.6%</td></tr>
+<tr><td>K9ValidationLoopAgent</td><td class="n">1,040</td><td class="n">18.7 s</td><td class="n">2.1%</td></tr>
+<tr><td>K9RulesAgent</td><td class="n">1,012</td><td class="n">0.3 s</td><td class="n">0.0%</td></tr></table></div>
+<div class="c"><h3>Models <small>K9 Model Router choices</small></h3><table>
+<tr><th>Model</th><th>Share</th><th class="n">Calls</th><th class="n">p95</th></tr>
+<tr><td>granite-4 (local)</td><td><div class="bar"><i style="width:58%"></i></div></td><td class="n">10,963</td><td class="n">2.1 s</td></tr>
+<tr><td>gpt-oss-20b (local)</td><td><div class="bar"><i style="width:27%"></i></div></td><td class="n">5,104</td><td class="n">3.4 s</td></tr>
+<tr><td>granite-vision</td><td><div class="bar"><i style="width:9%"></i></div></td><td class="n">1,701</td><td class="n">5.9 s</td></tr>
+<tr><td>hosted fallback</td><td><div class="bar"><i style="width:6%"></i></div></td><td class="n">1,134</td><td class="n">4.2 s</td></tr></table>
+<div class="note">router: 94% first choice kept · 6% fallback on timeout</div></div>
+<div class="c"><h3>Governance <small>Shield · Guardian · Zero Trust</small></h3><table>
+<tr><th>Check</th><th>Gate</th><th class="n">Hits</th><th></th></tr>
+<tr><td>PromptInjection</td><td>ingress</td><td class="n">19</td><td><span class="pill pb">block</span></td></tr>
+<tr><td>SensitiveDataLoss</td><td>egress</td><td class="n">9</td><td><span class="pill pb">block</span></td></tr>
+<tr><td>RequestFrequency</td><td>ingress</td><td class="n">9</td><td><span class="pill pb">block</span></td></tr>
+<tr><td>Guardian harm</td><td>post</td><td class="n">22</td><td><span class="pill pa">flag</span></td></tr>
+<tr><td>Zero Trust risk</td><td>orch.</td><td class="n">4</td><td><span class="pill pa">deny</span></td></tr>
+<tr><td>Tool gate</td><td>tool</td><td class="n">312</td><td><span class="pill pg">allow</span></td></tr></table></div>
+</div>
+<div class="c"><h3>Slowest trace <small>trace_id 7f3a…c21 · job DAS-2291 · 71.4 s · went to HIL</small></h3>
+<div class="wf">
+<div class="r"><div class="nm"><b>K9EventRouter</b> admit + route</div><div class="tr"><i style="left:0;width:1%;background:#7d93c4"></i></div></div>
+<div class="r"><div class="nm"><b>DowOrchestrator</b></div><div class="tr"><i style="left:1%;width:99%;background:#c9d6ef"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;Shield ingress (15 checks)</div><div class="tr"><i style="left:1%;width:1.5%;background:var(--grn)"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;<b>IntakeSquad</b> · DoclingParser</div><div class="tr"><i style="left:3%;width:16%;background:#2f55a4"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;<b>AnalysisSquad</b> · Retrieval → Synthesizer</div><div class="tr"><i style="left:19%;width:31%;background:#2f55a4"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;&nbsp;&nbsp;LLM × 12 · granite-4</div><div class="tr"><i style="left:22%;width:27%;background:repeating-linear-gradient(90deg,#a3d63a 0 6px,#fff 6px 8px)"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;<b>ReviewSquad</b> · ValidationLoop</div><div class="tr"><i style="left:50%;width:30%;background:#2f55a4"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;K9RulesAgent → <b style="color:var(--amb)">RequiresHIL</b></div><div class="tr"><i style="left:80%;width:2%;background:var(--amb)"></i></div></div>
+<div class="r"><div class="nm">&nbsp;&nbsp;HIL das.review · waiting</div><div class="tr"><i style="left:82%;width:18%;background:repeating-linear-gradient(90deg,#d99a1e 0 4px,#fdf2dc 4px 8px)"></i></div></div>
+</div><div class="note">Open full trace →</div></div>
+</main></div></body></html>
