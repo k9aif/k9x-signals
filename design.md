@@ -134,9 +134,59 @@ millions of events. Front-end stack is a decision: plain JS (as other k9x apps) 
 framework (React) given the size of this UI. Leaning React for this one.
 
 **Phases.**
-1. MVP: foundation (sections 4 to 7), Overview, Traces, Live tail, Governance, HIL funnel, DAS wired.
-2. Cost, SLOs, alerts → HIL/Slack, agent graph, multi-app + roles.
+1. MVP: foundation (sections 4 to 7), capture levels and instrumentation (8b), Overview, Traces, Live tail, Governance, HIL funnel, trace report, DAS wired.
+2. Operations, governance and HIL reports, tamper evidence; cost, SLOs, alerts → HIL/Slack, agent graph, multi-app + roles.
 3. Evals, datasets, version compare, model-router view, ClickHouse, OTel ingest from non-K9 apps.
+
+## 8b. Complete detail and reports (Ravi, 2026-12-15)
+
+Goal: for any request, app or period, Signals can produce the complete record of what happened, and
+a report from it on demand.
+
+**Capture levels** (per app in config, `signals.capture`):
+
+| Level | What is kept | Default |
+|---|---|---|
+| `metadata` | Every event's fields: who, what, when, duration, model, tokens, decisions, reasons | yes |
+| `redacted` | Plus inputs and outputs of each agent, LLM call and tool call, after PII masking (`SensitiveDataLossGuard`) | |
+| `full` | Plus the unmasked content, encrypted, readable only by the admin role; every read written to the audit log | |
+
+Large content (documents, page images, long prompts) is stored through `BaseObjectStorage` and the
+event carries a link and a hash, the framework's existing "large events travel as links" rule.
+
+**Instrumentation to add (framework 1.40.0, with section 4)** so the record is complete:
+- Agent lifecycle with inputs and outputs (per capture level), squad order and context enrichment
+  between steps.
+- Every LLM call: prompt and response (per level), model router decision with the candidates and
+  the reason, retries and fallbacks.
+- Every tool call: arguments and result (per level), tool gate decision, audit log id.
+- Governance: every check with its input hash, result and reason; filters with what they changed.
+- HIL: the task sent, who decided, the decision and comment, wait time, the resume.
+- Errors: exception type, where it rose, and how it propagated (agent → squad → orchestrator).
+- Versions on each trace: framework, app, agent YAML and prompt hashes, so a report can say exactly
+  what ran.
+
+**Tamper evidence.** Each app's events are hash-chained (each event carries the hash of the
+previous), so a report can state that the record has not been altered since capture.
+
+**Reports** (on demand from the UI, the API or a CLI; scheduled optional):
+
+| Report | Scope | Contents |
+|---|---|---|
+| Trace report | one request / job | Full timeline, every step with inputs, outputs and decisions at the chosen level, versions, chain check |
+| Operations report | app, period | Volumes, latency, errors, cost and tokens, top agents and models, SLOs |
+| Governance and audit report | app, period | Every block, flag, deny, tool-gate decision and HIL decision with reasons; who read full content |
+| HIL report | queue, period | Raised, decided, wait times, outcomes by reviewer |
+| Change report | two versions | Before and after a framework, prompt or agent YAML change: quality, latency, cost, governance hits |
+
+Output as HTML and PDF (same look as k9x.ai), plus CSV/JSON for the data behind each table. A
+report states its scope, capture level, time of generation and the chain check result.
+
+Optional narrative summary at the top, written by an agent in a squad built on K9-AIF itself, so it
+runs under the same governance; the tables stay the source of truth.
+
+Test: generate a trace report for a DAS job and check every step against DAS's own logs and the
+HIL database; generate a governance report for a day and check the counts against Shield's events.
 
 ## 8. Decisions needed from Ravi
 
@@ -144,5 +194,6 @@ framework (React) given the size of this UI. Leaning React for this one.
 - B: store, see 8a (Postgres MVP behind an interface, ClickHouse later).
 - C: UI stack, plain JS vs React (8a).
 - D: product scope and phases in 8a.
+- E: default capture level for das.k9x.ai (`metadata` or `redacted`), and who may read `full`.
 - Public hostname (e.g. signals.k9x.ai behind Keycloak) or internal only.
 - Timing relative to the IEEE v12 work.
