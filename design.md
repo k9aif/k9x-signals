@@ -94,7 +94,8 @@ checked against their own docs before any public comparison.
 - Application built on K9-AIF: one config line, `signals: {enabled: true}`, with the sink and
   endpoint from environment defaults. No code change.
 - Other frameworks: point their OpenTelemetry exporter at the Signals endpoint (one environment
-  variable). Kafka and log sources: one mapping file per app, no code.
+  variable). Kafka and log sources: one mapping file per app or component, no code. The K9X Agent Bus is one:
+  its mapping file reads the bus envelope on `k9x.*`.
 - Test: a new app shows up in Signals, with its agents and LLM calls, within five minutes of its
   first request, following only the README. Run it on DAS and on one app not built on K9-AIF before
   release.
