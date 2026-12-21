@@ -1,6 +1,6 @@
 # K9X Signals: design note (v0.1, for review)
 
-Status: draft, 2026-12-15. Nothing built.
+Status: draft, 2026-12-15; scope decision 2026-12-21. Nothing built.
 
 ## 1. Purpose
 
@@ -11,6 +11,15 @@ HIL and how long people took to decide, and errors. Drill down to one request by
 
 k9x_dashboard answers "is it up?". k9x_fleet (planned) answers "is the GPU being abused?".
 Signals answers "what did the agents do?".
+
+**Scope of the first release (Ravi, 2026-12-21).** K9-AIF applications only: data comes from the
+framework's own events (section 4). Ingest from apps not built on K9-AIF (OTel GenAI spans from
+other frameworks, Kafka and log sources through mapping files) is a later expansion, not in the
+first release. Generic LLM observability tools (Langfuse, Phoenix, OpenLIT, Grafana, ...) cover
+traces, latency and cost for any framework; what none of them shows is K9-AIF's own structure and
+governance (Router → Orchestrator → Squad → Agent, Shield and Guardian, Zero Trust, tool gate, HIL,
+Model Router choices, tamper-evident reports). That is what Signals is for. The OTel export stays
+in the first release, so K9-AIF traces can also open in those tools.
 
 ## 2. What exists (verified 2026-12-15)
 
@@ -93,16 +102,16 @@ checked against their own docs before any public comparison.
 **Low-friction instrumentation (goal).** Getting data into Signals must take minutes, not code.
 - Application built on K9-AIF: one config line, `signals: {enabled: true}`, with the sink and
   endpoint from environment defaults. No code change.
-- Other frameworks: point their OpenTelemetry exporter at the Signals endpoint (one environment
-  variable). Kafka and log sources: one mapping file per app or component, no code. The K9X Agent Bus is one:
-  its mapping file reads the bus envelope on `k9x.*`.
-- Test: a new app shows up in Signals, with its agents and LLM calls, within five minutes of its
-  first request, following only the README. Run it on DAS and on one app not built on K9-AIF before
-  release.
+- Later expansion (not the first release, see section 1): other frameworks point their
+  OpenTelemetry exporter at the Signals endpoint (one environment variable); Kafka and log sources
+  use one mapping file per app or component, no code.
+- Test: a new app built on K9-AIF shows up in Signals, with its agents and LLM calls, within five
+  minutes of its first request, following only the README. Run it on DAS and on a second app built
+  on K9-AIF before release; on an app not built on K9-AIF when the expansion ships.
 
 **Standards first.** Events also export as OpenTelemetry spans using the OTel GenAI semantic
-conventions, so Signals data opens in any OTel tool and Signals can ingest OTel GenAI spans from
-apps not built on K9-AIF (shown with less detail). Not a closed format.
+conventions, so Signals data opens in any OTel tool. Not a closed format. Ingesting OTel GenAI
+spans from apps not built on K9-AIF (shown with less detail) is the later expansion.
 
 | Area | Capability |
 |---|---|
@@ -137,7 +146,8 @@ framework (React) given the size of this UI. Leaning React for this one.
 **Phases.**
 1. MVP: foundation (sections 4 to 7), capture levels and instrumentation (8b), Overview, Traces, Live tail, Governance, HIL funnel, trace report, DAS wired.
 2. Operations, governance and HIL reports, tamper evidence; cost, SLOs, alerts → HIL/Slack, agent graph, multi-app + roles.
-3. Evals, datasets, version compare, model-router view, ClickHouse, OTel ingest from non-K9 apps.
+3. Evals, datasets, version compare, model-router view, ClickHouse.
+4. Expansion beyond K9-AIF: OTel ingest from other frameworks, Kafka and log sources by mapping file.
 
 ## 8b. Complete detail and reports (Ravi, 2026-12-15)
 
