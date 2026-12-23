@@ -1,0 +1,12 @@
+𝗜𝗻𝘁𝗿𝗼𝗱𝘂𝗰𝗶𝗻𝗴 𝗞𝟵𝗫 𝗦𝗶𝗴𝗻𝗮𝗹𝘀
+
+What did your agents actually do? Which agents ran, which models they called, what governance stopped, and who was asked to decide?
+
+K9X Signals shows every request of an application built on K9-AIF, from the Router to each Agent. You turn it on with one config block and no code, and prompts and documents never leave the application.
+
+Live demo with the Docling + Granite example, including a poisoned invoice that k9x Shield stopped (login demo / demo):
+👉 https://signals.k9x.ai
+
+New in k9-aif 1.40.0: pip install k9-aif
+
+#AgenticAI #AIGovernance #Observability #K9AIF #IBMGranite #Docling

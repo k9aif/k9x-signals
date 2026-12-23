@@ -1,0 +1,24 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"></head><body><div class="card">
+<h1>Introducing K9X Signals</h1>
+<p class="sub">What your agents actually did: every request of an application built on K9-AIF, Router to Agent.</p>
+<div class="grid" style="grid-template-columns: 540px 1fr">
+  <div class="diagram" style="text-align:center"><img src="signals_flow.svg" alt="" style="width:auto;max-width:100%;height:640px"></div>
+  <div>
+    <div class="box"><h3>Live, on real Granite models</h3>
+      <div class="big">3 requests</div>
+      <p>The Docling + Granite example: 2 completed, 1 poisoned invoice blocked by k9x Shield, 7 model calls. What Signals showed matched the run.</p></div>
+    <div class="box"><h3>What you see</h3><ul>
+      <li><b>Applications</b> and their requests by outcome</li>
+      <li><b>Models</b>: calls, p50 and p95 latency</li>
+      <li><b>Governance</b>: blocks by check</li>
+      <li><b>People</b>: sent for review, decided, waiting</li>
+      <li><b>One request</b> as a timeline</li></ul></div>
+    <div class="box"><h3>config.yaml (opt-in, no code)</h3><pre>signals:
+  enabled: true
+  app: docling_granite
+  sink: kafka
+  capture: metadata</pre></div>
+  </div>
+</div>
+<div class="foot">pip install "k9-aif==1.40.0" &nbsp;·&nbsp; signals.k9x.ai (demo / demo) &nbsp;·&nbsp; Apache-2.0</div>
+</div></body></html>
