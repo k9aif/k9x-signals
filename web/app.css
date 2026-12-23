@@ -13,6 +13,7 @@ header .brand { font-weight: 700; letter-spacing: -0.02em; font-size: 18px; colo
 header .brand span { color: var(--blue); }
 header .spacer { flex: 1; }
 header .who { color: var(--muted); font-size: 13px; }
+header a.home { font-size: 14px; color: var(--ink); margin-left: 6px; }
 nav.bar { background: var(--menu); padding: 8px 28px; display: flex; gap: 16px; align-items: center; color: #fff; flex-wrap: wrap; }
 nav.bar label { font-size: 13px; opacity: .9; }
 nav.bar select { font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 6px; border: 0; }
