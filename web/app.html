@@ -27,7 +27,7 @@
 </nav>
 <div class="layout">
   <aside class="apps" aria-label="Applications">
-    <h3>Applications</h3>
+    <h3 id="panehead">Applications</h3>
     <ul id="apps"></ul>
   </aside>
   <main>
@@ -84,6 +84,8 @@ async function pane() {
   }
   const keys = [...groups.keys()].sort((x, y) => (x === "") - (y === "") || x.localeCompare(y));
   const projects = keys.some(k => k);
+  $("panehead").textContent = projects ? "Projects" : "Applications";
+  $("panehead").closest("aside").setAttribute("aria-label", projects ? "Projects and applications" : "Applications");
   for (const key of keys) {
     const list = groups.get(key);
     if (projects) {
@@ -93,11 +95,12 @@ async function pane() {
         const teams = [...new Set(list.map(a => a.team).filter(Boolean))];
         ul.append(K9.el("li", { class: "project" },
           K9.el("button", { class: isOn("project", key) ? "on" : "", on: { click: () => pick("project", key) } },
-            K9.el("span", { class: "kind" }, "project"), K9.el("b", {}, key),
+            K9.el("span", {}, "Project: ", K9.el("b", {}, key)),
             teams.length ? K9.el("span", { class: "last" }, `team ${teams.join(", ")}`) : "", summary(total))));
       } else {
         ul.append(K9.el("li", { class: "project none" }, "No project declared"));
       }
+      ul.append(K9.el("li", { class: "sublabel" }, list.length === 1 ? "Application:" : `Applications (${list.length}):`));
     }
     for (const a of list) {
       ul.append(K9.el("li", { class: projects ? "inproject" : "" },
