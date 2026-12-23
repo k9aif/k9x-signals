@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · K9X Signals</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header><a class="brand" href="/">K9X <span>Signals</span></a></header>
+<main>
+  <form class="login" id="f">
+    <h1>Sign in</h1>
+    <p class="lede">What applications built on K9-AIF did: requests, agents, model calls, governance and people.</p>
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="err" id="err"></div>
+    <button class="btn" type="submit">Sign in</button>
+  </form>
+</main>
+<script>
+"use strict";
+document.getElementById("f").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: fd.get("username"), password: fd.get("password") }) });
+  if (r.ok) { location.href = "/"; return; }
+  document.getElementById("err").textContent = (await r.json().catch(() => ({}))).detail || "Sign-in failed";
+});
+</script>
+</body>
+</html>

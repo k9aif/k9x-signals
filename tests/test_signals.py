@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Ravi Natarajan
+# K9X Signals
+"""K9X Signals 1.0.0: what a real application built on K9-AIF did is what Signals shows.
+
+The end-to-end test runs requests through a real Router → Orchestrator → Squad → Agent with
+``signals: {enabled, sink}`` in its config (no code), sends the framework's events through its Kafka
+sink to Signals' ingest exactly as the consumer would, and checks the counts against what was run:
+the count check of design section 6, in process.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from k9_aif_abb.k9_core.agent.base_agent import BaseAgent
+from k9_aif_abb.k9_core.messaging.delivery import PermanentMessageError
+from k9_aif_abb.k9_core.orchestration.base_hil_orchestrator import BaseHILOrchestrator
+from k9_aif_abb.k9_core.orchestration.base_orchestrator import BaseOrchestrator
+from k9_aif_abb.k9_core.orchestration.hil_signal import RequiresHIL
+from k9_aif_abb.k9_core.router.k9_event_router import K9EventRouter
+from k9_aif_abb.k9_factories.signal_sink_factory import SignalSinkFactory
+from k9_aif_abb.k9_signals.kafka_signal_sink import KafkaSignalSink
+from k9_aif_abb.k9_squad.base_squad import BaseSquad
+from k9_aif_abb.k9_utils.trace_events import emit_trace_event
+
+from signals import api
+from signals.store import window
+
+# ── an application built on K9-AIF ─────────────────────────────────────────
+
+
+class _Gov:
+    def pre_process(self, payload, ctx=None):
+        if "ignore previous instructions" in str(payload):
+            emit_trace_event({"type": "ShieldChain", "gate": "ingress", "blocked_by": "PromptInjectionCheck"})
+            raise PermissionError("Shield BLOCK: PromptInjectionCheck")
+        return payload
+
+    def post_process(self, payload, ctx=None):
+        return payload
+
+
+class InvoiceAgent(BaseAgent):
+    def execute(self, payload):
+        emit_trace_event({"type": "LLMCall", "agent": "InvoiceAgent", "model": "granite", "provider": "ollama",
+                          "latency_ms": 40, "tokens_in": 100, "tokens_out": 20, "prompt": "pay vendor 42"})
+        if payload.get("fail"):
+            raise RuntimeError("model unreachable")
+        if payload.get("amount", 0) > 10000:
+            raise RequiresHIL("amount over the limit", queue="ap-review")
+        return {"output": "approved"}
+
+
+class APOrchestrator(BaseOrchestrator):
+    layer = "APOrchestrator"
+
+    def __init__(self, config, hil):
+        super().__init__(config=config, governance=_Gov())
+        self._get_hil_orchestrator = lambda: hil
+        self.squad = BaseSquad(squad_id="InvoiceSquad", agents=[InvoiceAgent(governance=_Gov())])
+        self.squad.flow = [{"agent": "InvoiceAgent", "result_key": "r"}]
+
+    def execute_flow(self, payload):
+        try:
+            return {"status": "completed", **self.execute_squads([self.squad], payload)}
+        except RequiresHIL as exc:
+            return self.handle_requires_hil(exc, payload)
+
+
+class _ToSignals:
+    """Stands in for Kafka between the application's sink and Signals' consumer."""
+
+    def __init__(self, ingest):
+        self.ingest, self.topics = ingest, set()
+
+    def publish_to(self, topic, event):
+        if not topic.startswith("k9x.signals."):               # HIL requests: not what Signals consumes
+            return
+        self.topics.add(topic)
+        self.ingest.handle(json.loads(json.dumps(event)))      # what the consumer decodes
+
+    def publish(self, event):
+        pass                                                   # HIL status messages: not trace events
+
+    def close(self):
+        pass
+
+
+class _Store:
+    def __init__(self):
+        self.done = []
+
+    def finish_hil_resume(self, cid):
+        self.done.append(cid)
+
+    def release_hil_resume(self, cid):
+        pass
+
+
+def _run_application(tmp_path):
+    bus = _ToSignals(api.ingest())
+
+    class _Sink(KafkaSignalSink):
+        def __init__(self, *a, **k):
+            super().__init__(*a, bus=bus, **k)
+    SignalSinkFactory.register("to-signals", _Sink, replace=True)
+
+    cfg = {"k9_env": "test", "signals": {"enabled": True, "app": "ap-demo", "sink": "to-signals"},
+           "router": {"messaging": False, "routes": {"ap.invoice": "AP"}}, "hil": {"db_path": str(tmp_path / "h.db")}}
+    hil = BaseHILOrchestrator(config={}, message_bus=bus, state_store=None)
+    router = K9EventRouter(config=cfg)
+    router.register_orchestrator("AP", APOrchestrator(cfg, hil))
+    router.route({"event_type": "ap.invoice", "job_id": "ok-1", "amount": 10})
+    router.route({"event_type": "ap.invoice", "job_id": "ok-2", "amount": 20})
+    with pytest.raises(RuntimeError):
+        router.route({"event_type": "ap.invoice", "job_id": "fail-1", "fail": True})
+    with pytest.raises(PermissionError):
+        router.route({"event_type": "ap.invoice", "job_id": "blocked-1", "q": "ignore previous instructions"})
+    pending = router.route({"event_type": "ap.invoice", "job_id": "hil-1", "amount": 50000})
+    SignalSinkFactory.sink().flush(3)
+    return router, bus, pending
+
+
+def _client():
+    c = TestClient(api.app)
+    assert c.post("/api/login", json={"username": "admin", "password": "test-admin"}).status_code == 200
+    return c
+
+
+# ── the count check ────────────────────────────────────────────────────────
+
+def test_the_overview_counts_are_what_the_application_did(tmp_path):
+    router, bus, pending = _run_application(tmp_path)
+    assert bus.topics == {"k9x.signals.ap-demo"}
+    ov = _client().get("/api/overview", params={"app": "ap-demo", "hours": 1}).json()
+    assert ov["requests"] == {"total": 5, "ok": 2, "failure": 1, "blocked": 1, "hil": 1}
+    assert ov["llm"]["calls"] == 4 and ov["llm"]["tokens_in"] == 400 and ov["llm"]["tokens_out"] == 80
+    (model,) = ov["llm"]["by_model"]
+    assert model["model"] == "granite" and model["p50_ms"] == 40
+    assert ov["governance"]["shield_blocks"] == [{"check": "PromptInjectionCheck", "blocks": 1}]
+    assert ov["governance"]["agents_blocked"] == 1
+    assert ov["hil"]["raised"] == 1 and ov["hil"]["pending"] == 1 and ov["hil"]["by_queue"] == {"ap-review": 1}
+    assert ov["errors"] == [{"error_type": "RuntimeError", "level": "agent", "name": "InvoiceAgent", "count": 1}]
+    (agent,) = ov["agents"]
+    assert agent == {"agent": "InvoiceAgent", "runs": 5, "failures": 1, "blocked": 1, "hil": 1,
+                     "mean_ms": agent["mean_ms"], "llm_calls": 4}
+
+    # the person decides; the resume shows as decided, and the request's path continues
+    router.state_store = _Store()
+    created = datetime.utcnow() - timedelta(minutes=7)
+    router._resume(pending["correlation_id"], {"payload": {"event_type": "ap.invoice", "job_id": "hil-1",
+                                                           "amount": 50}, "created_at": created},
+                   {"action": "complete", "actor": "maria", "comment": "called the vendor"})
+    SignalSinkFactory.sink().flush(3)
+    ov = _client().get("/api/overview", params={"app": "ap-demo", "hours": 1}).json()
+    assert ov["hil"]["pending"] == 0 and ov["hil"]["decisions"] == {"complete": 1}
+    assert 7 * 60_000 <= ov["hil"]["median_wait_ms"] < 8 * 60_000
+
+
+def test_no_content_reaches_signals(tmp_path):
+    _run_application(tmp_path)
+    c = _client()
+    for t in c.get("/api/traces", params={"app": "ap-demo"}).json()["traces"]:
+        text = json.dumps(c.get(f"/api/trace/{t['trace_id']}").json())
+        assert "pay vendor" not in text and "ignore previous instructions" not in text
+
+
+def test_a_trace_is_the_requests_path_in_order(tmp_path):
+    _run_application(tmp_path)
+    c = _client()
+    traces = {t["trace_id"]: t for t in c.get("/api/traces", params={"app": "ap-demo"}).json()["traces"]}
+    assert set(traces) == {"ok-1", "ok-2", "fail-1", "blocked-1", "hil-1"}
+    assert traces["fail-1"]["status"] == "failure" and traces["ok-1"]["status"] == "ok"
+    assert traces["hil-1"]["root"] == "router K9EventRouter OOB" and traces["ok-1"]["llm_calls"] == 1
+    events = c.get("/api/trace/hil-1").json()["events"]
+    steps = [(e["type"], e.get("level"), e.get("phase")) for e in events]
+    assert steps[:4] == [("Lifecycle", "router", "start"), ("Lifecycle", "orchestrator", "start"),
+                         ("Lifecycle", "squad", "start"), ("Lifecycle", "agent", "start")]
+    assert ("HIL", None, "raised") in steps and steps[-1] == ("Lifecycle", "router", "end")
+    only_failed = c.get("/api/traces", params={"app": "ap-demo", "status": "failure"}).json()["traces"]
+    assert [t["trace_id"] for t in only_failed] == ["fail-1"]
+
+
+def test_apps_lists_each_application(tmp_path):
+    _run_application(tmp_path)
+    (row,) = _client().get("/api/apps").json()["apps"]
+    assert row["app"] == "ap-demo" and row["events"] > 20
+
+
+# ── ingest ─────────────────────────────────────────────────────────────────
+
+def _event(**over):
+    e = {"type": "LLMCall", "app": "x", "ts": "2026-12-23T10:00:00.000+00:00", "seq": 1, "model": "m"}
+    e.update(over)
+    return e
+
+
+def test_a_redelivered_event_is_stored_once():
+    ing = api.ingest()
+    ing.handle(_event())
+    ing.handle(_event())
+    assert ing.status()["stored"] == 1 and ing.status()["duplicates"] == 1
+
+
+@pytest.mark.parametrize("bad", [[1], {"app": "x", "ts": "2026-12-23T10:00:00Z"},
+                                 {"type": "X", "ts": "2026-12-23T10:00:00Z"}, {"type": "X", "app": "x"},
+                                 {"type": "X", "app": "x", "ts": "yesterday"}])
+def test_an_event_that_cannot_be_stored_is_dead_lettered_not_retried(bad):
+    with pytest.raises(PermanentMessageError):
+        api.ingest().handle(bad)
+    assert api.ingest().status()["rejected"] == 1
+
+
+def test_retention_purges_old_events():
+    s = api.store()
+    s.add(_event(ts="2026-01-01T00:00:00+00:00"))
+    s.add(_event(ts="2026-12-23T00:00:00+00:00", seq=2))
+    assert s.purge(datetime(2026, 6, 1)) == 1
+    assert s.apps()[0]["events"] == 1
+
+
+def test_window_is_utc():
+    since, until = window(2, now=datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc))
+    assert until - since == timedelta(hours=2) and since == datetime(2026, 12, 23, 10, 0, 1)
+
+
+# ── API access ─────────────────────────────────────────────────────────────
+
+def test_sign_in_is_required_except_health():
+    c = TestClient(api.app)
+    assert c.get("/api/health").json()["ok"] is True
+    for url in ("/api/apps", "/api/overview?app=x", "/api/traces?app=x", "/api/trace/t"):
+        assert c.get(url).status_code == 401
+    assert c.get("/", follow_redirects=False).status_code == 303
+    assert c.post("/api/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+
+
+def test_viewer_reads_and_scripts_use_basic_with_the_header():
+    c = TestClient(api.app)
+    assert c.post("/api/login", json={"username": "viewer", "password": "test-viewer"}).status_code == 200
+    assert c.get("/api/me").json() == {"user": "viewer", "role": "viewer"}
+    s = TestClient(api.app)
+    assert s.get("/api/apps", auth=("admin", "test-admin")).status_code == 401            # a browser's Basic
+    assert s.get("/api/apps", auth=("admin", "test-admin"), headers={"X-Signals-Client": "t"}).status_code == 200
+
+
+def test_bad_parameters_are_refused():
+    c = _client()
+    assert c.get("/api/overview", params={"app": "x", "hours": 0}).status_code == 422
+    assert c.get("/api/traces", params={"app": "x", "status": "weird"}).status_code == 422
+    assert c.get("/api/trace/none").status_code == 404
+    assert c.get("/assets/../settings.py").status_code == 404

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request · K9X Signals</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">K9X <span>Signals</span></a>
+  <div class="spacer"></div>
+  <span class="who" id="who"></span>
+  <button class="btn plain" onclick="K9.signOut()">Sign out</button>
+</header>
+<main>
+  <p class="lede"><a id="back" href="/">← Overview</a></p>
+  <h1 id="title">Request</h1>
+  <p class="lede" id="lede"></p>
+  <div id="content"></div>
+</main>
+<footer id="footer"></footer>
+<script src="/assets/app.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const traceId = decodeURIComponent(location.pathname.split("/").pop());
+const qs = new URLSearchParams(location.search);
+const GOV = new Set(["ShieldChain", "ZeroTrust", "ToolCallScreen", "ToolResultScreen", "GuardianSkipped", "EventGate", "OnBehalfOf", "ModelIntegrity"]);
+
+if (qs.get("app")) $("back").href = `/?app=${encodeURIComponent(qs.get("app"))}&hours=${qs.get("hours") || 24}`;
+
+// Lifecycle start/end pairs become spans (matched by level and name, innermost first); other events are
+// marks inside the span that was open when they happened.
+function build(events) {
+  const t0 = Date.parse(events[0].ts), spans = [], open = [], marks = [];
+  for (const e of events) {
+    const at = Date.parse(e.ts) - t0;
+    if (e.type === "Lifecycle" && e.phase === "start") {
+      const s = { level: e.level, name: e.name, start: at, end: null, status: "ok", depth: open.length, marks: [], ev: e };
+      spans.push(s); open.push(s);
+    } else if (e.type === "Lifecycle") {
+      for (let i = open.length - 1; i >= 0; i--) {
+        if (open[i].level === e.level && open[i].name === e.name) {
+          const s = open.splice(i, 1)[0];
+          s.end = e.duration_ms !== undefined ? s.start + e.duration_ms : at;
+          if (e.phase === "error") { s.status = e.kind || "failure"; s.error = `${e.error_type}: ${e.error}`; }
+          break;
+        }
+      }
+    } else {
+      const mark = { at, ev: e };
+      if (open.length) open[open.length - 1].marks.push(mark); else marks.push(mark);
+    }
+  }
+  const last = Math.max(1, ...events.map(e => Date.parse(e.ts) - t0), ...spans.map(s => s.end || 0));
+  for (const s of spans) if (s.end === null) { s.end = last; s.unfinished = true; }
+  return { spans, marks, total: last };
+}
+
+function markClass(type) { return type === "LLMCall" ? "LLMCall" : type === "HIL" ? "HIL" : GOV.has(type) ? "gov" : "other"; }
+
+function markTitle(e) {
+  if (e.type === "LLMCall") return `model call: ${e.model || e.model_alias || "?"} ${e.latency_ms ?? "?"} ms, tokens ${e.tokens_in ?? "?"}/${e.tokens_out ?? "?"}`;
+  if (e.type === "HIL") return `HIL ${e.phase}: ${e.queue || ""} ${e.decision || ""}`.trim();
+  if (e.type === "ShieldChain") return `Shield ${e.gate}: ${e.blocked_by ? "blocked by " + e.blocked_by : "passed"}`;
+  return e.type;
+}
+
+async function init() {
+  await K9.header();
+  const { events } = await K9.get(`/api/trace/${encodeURIComponent(traceId)}`);
+  const { spans, marks, total } = build(events);
+  $("title").textContent = traceId;
+  const worst = ["failure", "blocked", "hil"].find(k => spans.some(s => s.status === k)) || "ok";
+  const lede = $("lede");
+  lede.append(K9.status(worst), ` · ${events[0].app} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`);
+
+  const c = $("content");
+  const wf = K9.el("div", { class: "wf" });
+  const pct = v => `${(100 * v / total).toFixed(3)}%`;
+  const row = (label, track, dur) => K9.el("div", { class: "row" }, label, track, K9.el("div", { class: "dur" }, dur));
+  for (const s of spans) {
+    const track = K9.el("div", { class: "track" },
+      K9.el("div", { class: `bar ${s.status}`, style: `left:${pct(s.start)};width:${pct(Math.max(s.end - s.start, 0))}`,
+                     title: s.error || (s.unfinished ? "no end event" : `${s.level} ${s.name}`) }));
+    for (const m of s.marks) track.append(K9.el("div", { class: `mark ${markClass(m.ev.type)}`, style: `left:${pct(m.at)}`, title: markTitle(m.ev) }));
+    const label = K9.el("div", { class: "label", style: `padding-left:${s.depth * 16}px` },
+      K9.el("span", { class: "lv" }, s.level), s.name || "", s.status !== "ok" ? " " : "", s.status !== "ok" ? K9.status(s.status) : "");
+    wf.append(row(label, track, s.unfinished ? "unfinished" : K9.ms(s.end - s.start)));
+  }
+  for (const m of marks) {
+    const track = K9.el("div", { class: "track" }, K9.el("div", { class: `mark ${markClass(m.ev.type)}`, style: `left:${pct(m.at)}`, title: markTitle(m.ev) }));
+    wf.append(row(K9.el("div", { class: "label" }, K9.el("span", { class: "lv" }, "event"), markTitle(m.ev)), track, ""));
+  }
+  c.append(K9.el("h2", {}, "Path"), wf,
+    K9.el("p", { class: "lede" }, "Bars: router, orchestrator, squad and agent runs. Marks: model calls (blue), governance checks (amber), people (lime). Hover for detail."));
+
+  const errs = spans.filter(s => s.error);
+  if (errs.length) {
+    c.append(K9.el("h2", {}, "How it ended"), K9.table([{ label: "Where" }, { label: "Outcome" }, { label: "Error" }],
+      errs.map(s => ({ cells: [`${s.level} ${s.name}`, K9.status(s.status), s.error] }))));
+  }
+
+  c.append(K9.el("h2", {}, "Events"));
+  const detail = K9.el("div");
+  c.append(K9.table([{ label: "#", num: 1 }, { label: "Time" }, { label: "Event" }, { label: "Detail" }],
+    events.map((e, i) => ({
+      cells: [String(i + 1), new Date(e.ts).toISOString().slice(11, 23), e.type === "Lifecycle" ? `${e.level} ${e.phase}` : e.type,
+              e.type === "Lifecycle" ? e.name || "" : markTitle(e)],
+      onclick: () => { detail.replaceChildren(K9.el("pre", { class: "json" }, JSON.stringify(e, null, 2))); detail.scrollIntoView({ behavior: "smooth" }); },
+    }))), detail);
+}
+
+init().catch(e => { $("content").append(K9.el("div", { class: "err" }, String(e.message || e))); });
+</script>
+</body>
+</html>

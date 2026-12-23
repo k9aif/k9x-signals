@@ -1,0 +1,24 @@
+# K9X Signals: one container. FastAPI (API + UI), the Kafka ingest and the retention job.
+# k9-aif installs from PyPI (requirements.txt). Settings come from .env at run time.
+# runtime/ (the SQLite file when no SIGNALS_DB_URL is set) is a mounted volume; see build-run.sh.
+FROM registry.access.redhat.com/ubi9/python-311:latest
+USER root
+WORKDIR /app
+COPY requirements.txt .
+# K9AIF_LATEST (the latest k9-aif on PyPI, passed by build-run.sh) busts this layer's cache when a new
+# framework release exists, so a rebuild installs it; otherwise the cached layer is reused.
+ARG K9AIF_LATEST=unknown
+RUN echo "k9-aif latest on PyPI: ${K9AIF_LATEST}" \
+ && pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir --upgrade -r requirements.txt
+COPY . .
+RUN mkdir -p /app/runtime && chown -R 1001:0 /app/runtime && chmod -R g+rwX /app/runtime
+# Build identity for /api/health (the image has no .git). Last, so only this layer changes per build.
+ARG SIGNALS_COMMIT=unknown
+ARG SIGNALS_BUILT=unknown
+ENV SIGNALS_COMMIT=${SIGNALS_COMMIT} SIGNALS_BUILT=${SIGNALS_BUILT}
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SIGNALS_DB_PATH=/app/runtime/signals.db
+EXPOSE 8132
+HEALTHCHECK --interval=30s --timeout=8s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8132/api/health')" || exit 1
+USER 1001
+CMD ["uvicorn", "signals.api:app", "--host", "0.0.0.0", "--port", "8132", "--log-level", "info"]

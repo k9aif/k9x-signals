@@ -1,7 +1,9 @@
 # K9X Signals: design note (v0.1, for review)
 
 Status: draft, 2026-12-15; scope decision 2026-12-21. Steps 1 to 3 of section 7 built in the framework
-2026-12-23, k9-aif 1.40.0 (prepared; PyPI publish pending); the app (steps 4 to 6) not built.
+2026-12-23, k9-aif 1.40.0 (prepared; PyPI publish pending). Step 4, the app's first slice (ingest,
+Overview, Trace), built 2026-12-23 as K9X Signals 1.0.0; steps 5 and 6 not built. Decisions B, C, D
+and the hostname taken 2026-12-23 (section 8).
 
 ## 1. Purpose
 
@@ -62,22 +64,31 @@ records events.
 
 Same shape as the other k9x apps: FastAPI backend + one static HTML/JS page, podman, k9x.ai palette.
 
-- **Ingest:** consumer on `k9x.signals.*` writes to Postgres (schema `k9signals`, one `events`
-  table, JSONB body, indexed on `app`, `trace_id`, `type`, `ts`). Retention set in config (default 30 days).
+- **Ingest (built):** consumer on `k9x.signals.*` (through `K9EventBus`) writes to PostgreSQL (schema
+  `k9signals`, one `events` table, JSONB body, indexed on `app`, `trace_id`, `type`, `ts`) behind the
+  `EventStore` interface; SQLite when no database URL is set. An event redelivered by Kafka is stored
+  once (unique `event_hash`, SHA-256 of the canonical JSON); an event without `app`, `type` or `ts` is
+  dead-lettered. Retention in `.env` (default 30 days), purged daily.
+- **Counting rules (built):** a request's status is its worst outcome (failure, then blocked, then hil,
+  then ok). A failure is counted once, where it began (the deepest level), not at every level it
+  passed through. Events of one trace are ordered by `ts`, then the framework's `seq`.
 - **Views:**
   - Overview per app: requests, LLM calls by model, tokens in/out, p50/p95 latency, Shield blocks
     by check, HIL raised / pending / decided and median wait, errors. Time range picker.
-  - Agents: table of agents with runs, error rate, mean duration, LLM calls per run.
+  - Agents: table of agents with runs, error rate, mean duration, LLM calls per run (built as a table on
+    the Overview in 1.0.0).
   - HIL: counts by queue and decision (read from events; deep link to k9x-hil for the task).
   - Trace: one `trace_id` as a timeline (router → orchestrator → squads → agents, with LLM, Shield
     and HIL events in place).
 - **Read-only.** No actions on other apps; links open them in a new tab (k9x_dashboard rule).
-- **Access:** behind Keycloak (realm k9x); not public, since traces show internal agent names.
+- **Access:** first release internal only (PowerAI, LAN, port 8132), with its own admin and
+  optional viewer login (`.env`). Later `signals.k9x.ai` behind Keycloak (realm k9x); never public
+  without sign-in, since traces show internal agent names.
 - **Dashboard:** add to `apps.yaml` and the ecosystem catalog when deployed.
 
-Open question B: Kafka + own Postgres (above) vs OTel Collector + Grafana/Tempo. Leaning Kafka:
-it is already how K9X apps talk, and HIL/Origin are there. OTel sink stays available for anyone
-with an existing observability stack.
+Question B (decided 2026-12-23): Kafka + own PostgreSQL behind a store interface, not an OTel
+Collector + Grafana/Tempo. Kafka is already how K9X apps talk, and HIL/Origin are there. The OTel
+sink stays available for anyone with an existing observability stack.
 
 ## 6. First consumer: DAS
 
@@ -91,7 +102,8 @@ with an existing observability stack.
 1. Framework: multiple sinks + tests. Built 2026-12-23.
 2. Framework: Lifecycle and HIL events + tests. Built 2026-12-23.
 3. Framework: sinks + config + docs. Built 2026-12-23; release 1.40.0 (Ravi decides PyPI).
-4. App: ingest + Overview + Trace views.
+4. App: ingest + Overview + Trace views. Built 2026-12-23 (1.0.0); tested with stand-in buses, not yet
+   against a live broker.
 5. DAS wiring and the count check in section 6.
 6. Agents and HIL views; dashboard + catalog entries.
 
@@ -143,10 +155,12 @@ interface, so ClickHouse can follow without changing the app.
 
 **UI.** One modern web app (charts, waterfall, graph), k9x.ai palette, dark-mode option, fast on
 millions of events. Front-end stack is a decision: plain JS (as other k9x apps) vs a built
-framework (React) given the size of this UI. Leaning React for this one.
+framework (React) given the size of this UI. Decided 2026-12-23: plain JS, as the other k9x apps.
 
 **Phases.**
 1. MVP: foundation (sections 4 to 7), capture levels and instrumentation (8b), Overview, Traces, Live tail, Governance, HIL funnel, trace report, DAS wired.
+   Built in slices (decision D): first ingest, Overview and Trace, wired to DAS with the count check;
+   then Live tail, Governance and the HIL funnel.
 2. Operations, governance and HIL reports, tamper evidence; cost, SLOs, alerts → HIL/Slack, agent graph, multi-app + roles.
 3. Evals, datasets, version compare, model-router view, ClickHouse.
 4. Expansion beyond K9-AIF: OTel ingest from other frameworks, Kafka and log sources by mapping file.
@@ -204,9 +218,9 @@ HIL database; generate a governance report for a day and check the counts agains
 ## 8. Decisions needed from Ravi
 
 - A: decided 2026-12-23, `BaseSignalSink`.
-- B: store, see 8a (Postgres MVP behind an interface, ClickHouse later).
-- C: UI stack, plain JS vs React (8a).
-- D: product scope and phases in 8a.
+- B: decided 2026-12-23, PostgreSQL behind the `EventStore` interface (ClickHouse later).
+- C: decided 2026-12-23, plain JS.
+- D: decided 2026-12-23, the MVP in slices: ingest, Overview and Trace first.
 - E: default capture level for das.k9x.ai (`metadata` or `redacted`), and who may read `full`.
-- Public hostname (e.g. signals.k9x.ai behind Keycloak) or internal only.
+- Hostname: decided 2026-12-23, internal first (LAN, port 8132); signals.k9x.ai behind Keycloak later.
 - Timing relative to the IEEE v12 work: v12 submitted 2026-12-21; work started 2026-12-23.
