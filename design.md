@@ -1,6 +1,7 @@
 # K9X Signals: design note (v0.1, for review)
 
-Status: draft, 2026-12-15; scope decision 2026-12-21. Nothing built.
+Status: draft, 2026-12-15; scope decision 2026-12-21. Steps 1 and 2 of section 7 built in the framework
+2026-12-23 (unreleased, planned 1.40.0); the rest not built.
 
 ## 1. Purpose
 
@@ -32,11 +33,11 @@ in the first release, so K9-AIF traces can also open in those tools.
 
 ## 3. Gaps
 
-1. **No persistent sink.** Without an app callback every event is lost. No shared store.
+1. **No persistent sink.** Without an app callback every event is lost. No shared store. Open: step 3.
 2. **One callback only.** `register_trace_callback` holds a single sink, so DAS's UI progress and a
-   Signals sink cannot both be registered.
-3. **HIL not traced.** No event for HIL raised, resumed, or the decision.
-4. **No lifecycle events.** No start/end/error for routers, orchestrators, squads and agents.
+   Signals sink cannot both be registered. Closed 2026-12-23 (`add_trace_sink`).
+3. **HIL not traced.** No event for HIL raised, resumed, or the decision. Closed 2026-12-23.
+4. **No lifecycle events.** No start/end/error for routers, orchestrators, squads and agents. Closed 2026-12-23.
 
 ## 4. Framework changes (k9-aif 1.40.0, minor: new behaviour, opt-in)
 
@@ -44,14 +45,15 @@ Extend the existing bus; no parallel mechanism.
 
 | Change | Where | Notes |
 |---|---|---|
-| Multiple sinks | `trace_events.py` | `add_trace_sink()` / `remove_trace_sink()`; `register_trace_callback` kept as before (replaces the "default" sink) for compatibility. A failing sink is logged and counted, never breaks the request, never silent. |
-| New event types | `BaseRouter.deliver()`, `BaseOrchestrator.execute_squads()`, `BaseSquad`, `BaseAgent` wrapper | `Lifecycle` `{level: router\|orchestrator\|squad\|agent, name, phase: start\|end\|error, duration_ms?, error?}` |
-| HIL events | `handle_requires_hil()`, resume path, `BaseHILAdapter` | `HIL` `{phase: raised\|resumed, queue, task_id, reason, decision?, wait_ms?}` |
-| App identity | every event | `app` (from config `app.name`) and `ts`. |
+| Multiple sinks (built) | `trace_events.py` | `add_trace_sink(fn, name)` / `remove_trace_sink()` / `trace_sinks()`; `register_trace_callback` unchanged: still one default callback, and it never receives Lifecycle or HIL (`SINK_ONLY_TYPES`), so DAS's UI feed gets no new traffic. A failing receiver is logged and counted (`trace_sink_failures()`), never breaks the request. Each receiver gets its own copy. |
+| Lifecycle events (built) | `BaseRouter.route()` (every subclass), `BaseOrchestrator.execute_squads()`, `BaseSquad.execute()` (every subclass), `BaseAgent` wrapper | `Lifecycle` `{level: router\|orchestrator\|squad\|agent, name, phase: start\|end\|error, duration_ms}`; error adds `kind: failure\|blocked\|hil`, `error_type`, `error` (300 chars). Router: `event_type`; orchestrator: `squads`, `parallel`. `route()`, not `deliver()`: `K9EventRouter` publishes without `deliver()` when messaging is on. Not built when no sink is attached. Not yet: `execute_stream()`. |
+| HIL events (built) | `BaseHILOrchestrator.execute_flow()` (raised), `K9EventRouter._resume()` (resumed, replies and the recovery sweep) | `HIL` `{phase: raised, correlation_id, queue, source_orchestrator, reason, priority, task_type?, published}` and `{phase: resumed, correlation_id, decision, actor, actor_role, task_id, wait_ms}`; the reviewer's comment is never included. Framework pauses (`BaseHILAdapter`) go through the same path. Both under the run's trace id. |
+| App identity (built) | every event | `ts` (UTC) and `app` from `set_trace_app()` or `$K9_APP_NAME`; no config key exists yet, step 3 adds `signals.app`. |
 | OOB sinks | new `k9_signals/` package or under `k9_monitoring/` (decide) | `KafkaSignalSink` (topic `k9x.signals.<app>`, via `K9EventBus` ownership rules), `OTelSignalSink` (spans/metrics), `JsonlSignalSink` (local file, dev). Built by a factory from config. |
 | Config | app YAML | `signals: {enabled: false, sink: kafka\|otel\|jsonl, redact: true}` Off by default. |
 | Redaction | sink base | Events carry no prompt or answer text by default; `redact: false` needed to include payloads. |
-| Docs | CAPABILITIES.md row, CLAUDE.md, SKILLS.md recipe, test | Same commit (capability index test). |
+| Docs | CAPABILITIES.md row, CLAUDE.md, SKILLS.md recipe, test | Same commit (capability index test). Steps 1-2: CLAUDE.md "Trace events", CAPABILITIES.md, Developer Guide 15.4, capabilities.yaml, CHANGELOG, `tests/test_trace_sinks_1_40.py`. |
+| No event switch (decided 2026-12-23) | config | No on/off for event types: it would leave gaps in the record (section 8b). What is configured is where events go (`signals.sink`) and how much of each is kept (`signals.capture`). |
 
 Open question A: is a sink a new ABB (`BaseSignalSink`) or a `BaseMonitor` implementation?
 Leaning: `BaseSignalSink`, since a monitor records metrics while a sink records events; the OTel
@@ -80,14 +82,15 @@ with an existing observability stack.
 
 ## 6. First consumer: DAS
 
-1. Upgrade DAS to 1.40.0; move its progress callback to `add_trace_sink()`.
+1. Upgrade DAS to 1.40.0. Its progress callback stays on `register_trace_callback` (the UI feed); the Signals
+   sink is attached beside it from config.
 2. `signals.enabled: true, sink: kafka` in DAS config.
 3. Run a job; confirm the overview counts match DAS logs and the HIL database (test, not a claim).
 
 ## 7. Order of work
 
-1. Framework: multiple sinks + tests.
-2. Framework: Lifecycle and HIL events + tests.
+1. Framework: multiple sinks + tests. Built 2026-12-23.
+2. Framework: Lifecycle and HIL events + tests. Built 2026-12-23.
 3. Framework: sinks + config + docs; release 1.40.0 (Ravi decides PyPI).
 4. App: ingest + Overview + Trace views.
 5. DAS wiring and the count check in section 6.
@@ -207,4 +210,4 @@ HIL database; generate a governance report for a day and check the counts agains
 - D: product scope and phases in 8a.
 - E: default capture level for das.k9x.ai (`metadata` or `redacted`), and who may read `full`.
 - Public hostname (e.g. signals.k9x.ai behind Keycloak) or internal only.
-- Timing relative to the IEEE v12 work.
+- Timing relative to the IEEE v12 work: v12 submitted 2026-12-21; work started 2026-12-23.
