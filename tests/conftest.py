@@ -19,10 +19,14 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("K9_ENV", "test")
+# Every setting a test depends on is set here, so a local .env (load_dotenv never overrides) cannot leak in.
 os.environ["SIGNALS_INGEST"] = "off"
+os.environ["SIGNALS_USER"] = "admin"
 os.environ["SIGNALS_PASSWORD"] = "test-admin"
+os.environ["SIGNALS_VIEWER_USER"] = "viewer"
 os.environ["SIGNALS_VIEWER_PASSWORD"] = "test-viewer"
-os.environ.pop("SIGNALS_DB_URL", None)
+os.environ["SIGNALS_DEMO_PUBLIC"] = "off"
+os.environ["SIGNALS_DB_URL"] = ""
 
 import pytest  # noqa: E402
 
