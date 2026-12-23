@@ -91,7 +91,12 @@ async function init() {
 
 function figure(value, label) { return K9.el("div", {}, K9.el("b", {}, value), K9.el("span", {}, label)); }
 
-async function load() {
+// Every redraw goes through here, so a failure is shown on the page instead of leaving it blank.
+function load() {
+  return render().catch(e => $("content").replaceChildren(K9.el("div", { class: "err" }, `Could not show this application: ${e.message || e}`)));
+}
+
+async function render() {
   const app = current, hours = $("hours").value;
   history.replaceState(null, "", `/app?app=${encodeURIComponent(app)}&hours=${hours}`);
   $("title").textContent = app;

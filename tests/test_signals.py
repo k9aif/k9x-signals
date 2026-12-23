@@ -305,3 +305,17 @@ def test_bad_parameters_are_refused():
     assert c.get("/api/traces", params={"app": "x", "status": "weird"}).status_code == 422
     assert c.get("/api/trace/none").status_code == 404
     assert c.get("/assets/../settings.py").status_code == 404
+
+
+def test_pages_link_assets_by_content_version():
+    """A page is never paired with an old cached script: every asset URL carries the assets' hash."""
+    c = _client()
+    tag = api.asset_tag()
+    for path in ("/", "/login", "/app"):
+        page = c.get(path, follow_redirects=False).text if path != "/login" else TestClient(api.app).get(path).text
+        assert "/assets/app.css?v=" + tag in page, path
+        assert '/assets/app.css"' not in page, path
+    assert "/assets/app.js?v=" + tag in c.get("/app").text
+    assert "immutable" in c.get(f"/assets/app.js?v={tag}").headers["cache-control"]
+    assert c.get("/assets/app.js").headers["cache-control"] == "no-cache"
+    assert c.get("/assets/app.js?v=old").headers["cache-control"] == "no-cache"

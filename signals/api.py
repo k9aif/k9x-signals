@@ -17,13 +17,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import re
 import logging
 import os
 from pathlib import Path
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
@@ -191,16 +193,39 @@ def sign_out():
 
 
 # ── pages ─────────────────────────────────────────────────────────────────────
+ASSETS = ("app.css", "app.js", "landing.css", "hero.jpg")
+_ASSET_URL = re.compile(r'(/assets/(?:%s))(?=["\')])' % "|".join(re.escape(a) for a in ASSETS))
+_asset_tag: Optional[str] = None
+
+
+def asset_tag() -> str:
+    """A hash of the assets' contents: every page links them as ``/assets/<name>?v=<tag>``, so a browser or a
+    CDN never pairs a new page with an old script (1.1.0: Cloudflare kept app.js for 4 hours, and the new
+    Overview called functions the cached copy did not have, leaving the page blank)."""
+    global _asset_tag
+    if _asset_tag is None:
+        h = hashlib.sha256()
+        for name in ASSETS:
+            h.update((WEB / name).read_bytes())
+        _asset_tag = h.hexdigest()[:12]
+    return _asset_tag
+
+
+def _html(name: str) -> HTMLResponse:
+    text = (WEB / name).read_text(encoding="utf-8")
+    return HTMLResponse(_ASSET_URL.sub(lambda m: f"{m.group(1)}?v={asset_tag()}", text), headers=NO_STORE)
+
+
 def _page(name: str, user: Optional[str]):
     if not user:
         return RedirectResponse("/login", status_code=303, headers=NO_STORE)
-    return FileResponse(WEB / name, headers=NO_STORE)
+    return _html(name)
 
 
 @app.get("/")
 def landing():
     """The public landing page: what Signals is, how it works, the demo login."""
-    return FileResponse(WEB / "landing.html", headers=NO_STORE)
+    return _html("landing.html")
 
 
 @app.get("/app")
@@ -217,11 +242,13 @@ def trace_page(trace_id: str, user: Optional[str] = Depends(current_user)):
 def login_page(user: Optional[str] = Depends(current_user)):
     if user:
         return RedirectResponse("/app", status_code=303, headers=NO_STORE)
-    return FileResponse(WEB / "login.html", headers=NO_STORE)
+    return _html("login.html")
 
 
 @app.get("/assets/{name}")
-def asset(name: str):
-    if name not in ("app.css", "app.js", "landing.css", "hero.jpg"):
+def asset(name: str, v: Optional[str] = None):
+    if name not in ASSETS:
         raise HTTPException(404)
-    return FileResponse(WEB / name, headers={"Cache-Control": "no-cache"})
+    # A versioned URL never changes content, so it may be kept; an unversioned one is checked every time.
+    cache = "public, max-age=31536000, immutable" if v and v == asset_tag() else "no-cache"
+    return FileResponse(WEB / name, headers={"Cache-Control": cache})
