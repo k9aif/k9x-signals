@@ -43,9 +43,7 @@ their token limit or were retried, and how the router chose the model, on the Ov
 - **Tokens and cost:** as the model server reported them, from applications on k9-aif 1.41.0 or later; events
   from older versions show "not reported", never 0. Cost appears only for models the application's catalog gives a
   price (`pricing:`). Signals itself runs on k9-aif 1.40.0 or later: it reads the events, whatever version sent them.
-- **Not yet:** a live tail, the governance and HIL funnel views, the in-app
-  updater.
-- **Access:** signals.k9x.ai (port 8017 behind the Cloudflare tunnel), with the app's own sign-in: set `SIGNALS_PASSWORD` and `SIGNALS_SESSION_SECRET` before it starts, since traces name internal agents. With no password the pages are off and only `/api/health` answers. Keycloak sign-in is planned.
+- **Access:** signals.k9x.ai (port 8017 behind the Cloudflare tunnel), with the app's own sign-in: set `SIGNALS_PASSWORD` and `SIGNALS_SESSION_SECRET` before it starts, since traces name internal agents. With no password the pages are off and only `/api/health` answers.
 
 ## Pages
 
@@ -77,11 +75,9 @@ Tests: `pip install -r requirements-dev.txt && pytest tests -q`.
 |---|---|
 | `GET /api/health` | Public: version, build, k9-aif version, ingest status |
 | `GET /api/public` | Public: the demo login when `SIGNALS_DEMO_PUBLIC=on` (the read-only viewer, never the admin) |
-| `GET /api/apps?hours=` | Applications seen; with `hours`, each one's requests in that period by outcome |
-| `GET /api/overview?app=&hours=` | The Overview figures for one app over a period (`app` required) |
-| `GET /api/traces?app=&hours=&status=&limit=` | Recent requests of one app with their outcome |
+| `GET /api/apps?hours=&env=` | Applications seen, with their project, team and environments; with `hours`, each one's requests in that period by outcome |
+| `GET /api/overview?app=&project=&env=&hours=` | The Overview figures for one app or one project over a period (`app` or `project` required), optionally one environment |
+| `GET /api/traces?app=&project=&env=&hours=&status=&limit=` | Recent requests of one app or project with their outcome, application and environment |
 | `GET /api/trace/{trace_id}` | Every event of one request, in order |
-
-Design and decisions: [design.md](design.md).
 
 License: Apache-2.0.

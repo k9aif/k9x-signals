@@ -1,7 +1,8 @@
 # CLAUDE.md — K9X Signals
 
 Read `../CLAUDE.md` (ecosystem) and the framework's `CLAUDE.md` ("Trace events", `BaseSignalSink`)
-first. Design and decisions: `design.md`.
+first. Design and decisions: `k9x_signals/design.md` in the private scripts repo; nothing about plans goes in
+this public repo.
 
 ## What this app is
 

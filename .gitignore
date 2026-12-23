@@ -9,3 +9,8 @@ runtime/
 logs/
 *.db
 .pytest_cache/
+
+# Plans, drafts and mockups live in the private scripts repo (k9x_signals/)
+design.md
+linkedin/
+mockup/
