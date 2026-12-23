@@ -26,6 +26,16 @@ const K9 = {
     if (n < 3600000) return `${(n / 60000).toFixed(1)} min`;
     return `${(n / 3600000).toFixed(1)} h`;
   },
+  // Cost by currency ({"USD": 0.0012}); "–" when no model in the catalog has a price.
+  cost(by) {
+    const parts = Object.entries(by || {}).map(([cur, v]) => `${cur} ${v < 0.01 ? v.toPrecision(2) : v.toFixed(2)}`);
+    return parts.length ? parts.join(" + ") : "–";
+  },
+  // Tokens when the model server reported them; "not reported" when none of the calls had counts.
+  tokens(n, reported, calls) {
+    if (!reported) return calls ? "not reported" : "–";
+    return reported < calls ? `${K9.num(n)} (${reported} of ${calls} calls)` : K9.num(n);
+  },
   when(iso) { return iso ? new Date(iso).toLocaleString() : "–"; },
   statusLabel: { ok: "completed", failure: "failed", blocked: "blocked", hil: "went to a person" },
   status(s) { return K9.el("span", { class: `status ${s}` }, K9.statusLabel[s] || s); },

@@ -245,19 +245,49 @@ class SqlEventStore(EventStore):
             for s in statuses.values():
                 by_status[s] += 1
 
+            # Model calls. Token counts are what the model server reported (k9-aif 1.41.0 and later); a call
+            # without them is counted in calls but not in "reported", so a total is never passed off as complete.
             models: Dict[str, Dict[str, Any]] = {}
-            for model, tin, tout, ms in conn.execute(
-                    select(e.c.model, e.c.tokens_in, e.c.tokens_out, e.c.duration_ms).where(w & (e.c.type == "LLMCall"))):
-                m = models.setdefault(model or "unknown", {"calls": 0, "tokens_in": 0, "tokens_out": 0, "_lat": []})
+            routing: Dict[tuple, int] = {}
+            tokens_by_agent: Dict[str, int] = {}
+            fallbacks = 0
+            for model, tin, tout, ms, agent, body in conn.execute(
+                    select(e.c.model, e.c.tokens_in, e.c.tokens_out, e.c.duration_ms, e.c.name, e.c.body)
+                    .where(w & (e.c.type == "LLMCall"))):
+                body = body if isinstance(body, dict) else {}
+                m = models.setdefault(model or "unknown", {"calls": 0, "reported": 0, "tokens_in": 0, "tokens_out": 0,
+                                                           "cost": {}, "truncated": 0, "retried": 0, "_lat": []})
                 m["calls"] += 1
+                if tin is not None or tout is not None:
+                    m["reported"] += 1
+                    tokens_by_agent[agent or "?"] = tokens_by_agent.get(agent or "?", 0) + (tin or 0) + (tout or 0)
                 m["tokens_in"] += tin or 0
                 m["tokens_out"] += tout or 0
+                cost = body.get("cost")
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                    cur = str(body.get("currency") or "USD")
+                    m["cost"][cur] = m["cost"].get(cur, 0.0) + float(cost)
+                if str(body.get("finish_reason") or "").lower() in TRUNCATED:
+                    m["truncated"] += 1
+                if (_int(body.get("attempts")) or 1) > 1:
+                    m["retried"] += 1
                 if ms is not None:
                     m["_lat"].append(ms)
+                router = body.get("router")
+                if router:
+                    key = (str(router), str(body.get("route_strategy") or "–"), model or "unknown")
+                    routing[key] = routing.get(key, 0) + 1
+                if "no rule matched" in str(body.get("route_rationale") or ""):
+                    fallbacks += 1
             llm = []
             for name, m in sorted(models.items(), key=lambda kv: -kv[1]["calls"]):
                 lat = m.pop("_lat")
+                m["cost"] = {c: round(v, 6) for c, v in m["cost"].items()}
                 llm.append({"model": name, **m, "p50_ms": _pct(lat, 0.5), "p95_ms": _pct(lat, 0.95)})
+            cost_total: Dict[str, float] = {}
+            for m in llm:
+                for cur, v in m["cost"].items():
+                    cost_total[cur] = round(cost_total.get(cur, 0.0) + v, 6)
 
             shield = [{"check": c, "blocks": n} for c, n in conn.execute(
                 select(e.c.blocked_by, func.count()).where(w & (e.c.type == "ShieldChain") & e.c.blocked_by.is_not(None))
@@ -306,12 +336,18 @@ class SqlEventStore(EventStore):
                                              .group_by(e.c.name)).all())
             for a in agents:
                 a["llm_calls"] = llm_by_agent.get(a["agent"], 0)
+                a["tokens"] = tokens_by_agent.get(a["agent"])
 
         return {
             "app": app, "since": _iso(since), "until": _iso(until),
             "requests": {"total": len(trace_ids), **by_status},
-            "llm": {"calls": sum(m["calls"] for m in llm), "tokens_in": sum(m["tokens_in"] for m in llm),
-                    "tokens_out": sum(m["tokens_out"] for m in llm), "by_model": llm},
+            "llm": {"calls": sum(m["calls"] for m in llm), "reported": sum(m["reported"] for m in llm),
+                    "tokens_in": sum(m["tokens_in"] for m in llm), "tokens_out": sum(m["tokens_out"] for m in llm),
+                    "cost": cost_total, "truncated": sum(m["truncated"] for m in llm),
+                    "retried": sum(m["retried"] for m in llm), "by_model": llm,
+                    "routing": [{"router": r, "strategy": st, "model": mo, "calls": n}
+                                for (r, st, mo), n in sorted(routing.items(), key=lambda kv: -kv[1])],
+                    "default_fallbacks": fallbacks},
             "governance": {"shield_blocks": shield, "zero_trust_denies": zero_trust_denies,
                            "agents_blocked": agents_blocked},
             "hil": {"raised": sum(raised.values()), "by_queue": raised, "decided": sum(decisions.values()),
@@ -326,7 +362,9 @@ class SqlEventStore(EventStore):
         e = self.events
         w = self._window(app, since, until) & e.c.trace_id.is_not(None)
         q = (select(e.c.trace_id, func.min(e.c.ts), func.max(e.c.ts), func.count(),
-                    func.sum(_case(e.c.type == "LLMCall")))
+                    func.sum(_case(e.c.type == "LLMCall")),
+                    func.sum(func.coalesce(e.c.tokens_in, 0) + func.coalesce(e.c.tokens_out, 0)),
+                    func.sum(_case((e.c.type == "LLMCall") & (e.c.tokens_in.is_not(None) | e.c.tokens_out.is_not(None)))))
              .where(w).group_by(e.c.trace_id).order_by(func.min(e.c.ts).desc())
              .limit(max(1, min(int(limit), 500)) * (4 if status else 1)))
         with self.engine.connect() as conn:
@@ -340,12 +378,13 @@ class SqlEventStore(EventStore):
                                & (e.c.phase == "start")).order_by(e.c.ts, e.c.seq, e.c.id)):
                     roots.setdefault(tid, f"{level} {name}")
         out = []
-        for tid, first, last, n, llm in rows:
+        for tid, first, last, n, llm, tokens, reported in rows:
             st = statuses.get(tid, "ok")
             if status and st != status:
                 continue
             out.append({"trace_id": tid, "started": _iso(first), "duration_ms": int((last - first).total_seconds() * 1000),
-                        "events": n, "llm_calls": int(llm or 0), "status": st, "root": roots.get(tid)})
+                        "events": n, "llm_calls": int(llm or 0), "status": st, "root": roots.get(tid),
+                        "tokens": int(tokens or 0) if reported else None})
         return out[:limit]
 
     def trace(self, trace_id: str) -> List[Dict[str, Any]]:
@@ -353,6 +392,10 @@ class SqlEventStore(EventStore):
         with self.engine.connect() as conn:
             return [b for (b,) in conn.execute(select(e.c.body).where(e.c.trace_id == trace_id)
                                                .order_by(e.c.ts, e.c.seq, e.c.id))]
+
+
+# finish_reason values that mean the model stopped at its token limit, not at the end of its answer
+TRUNCATED = frozenset({"length", "max_tokens", "max_new_tokens", "token_limit"})
 
 
 def _case(cond):

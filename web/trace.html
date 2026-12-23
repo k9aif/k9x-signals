@@ -62,7 +62,12 @@ function build(events) {
 function markClass(type) { return type === "LLMCall" ? "LLMCall" : type === "HIL" ? "HIL" : GOV.has(type) ? "gov" : "other"; }
 
 function markTitle(e) {
-  if (e.type === "LLMCall") return `model call: ${e.model || e.model_alias || "?"} ${e.latency_ms ?? "?"} ms, tokens ${e.tokens_in ?? "?"}/${e.tokens_out ?? "?"}`;
+  if (e.type === "LLMCall") {
+    const tok = e.tokens_in == null && e.tokens_out == null ? "tokens not reported" : `tokens ${e.tokens_in ?? "?"} in / ${e.tokens_out ?? "?"} out`;
+    const extra = [e.finish_reason && e.finish_reason !== "stop" ? `stopped: ${e.finish_reason}` : "",
+                   e.attempts > 1 ? `${e.attempts} attempts` : "", e.router ? `chosen by ${e.router}` : ""].filter(Boolean);
+    return `model call: ${e.model || e.model_alias || "?"} ${e.latency_ms ?? "?"} ms, ${tok}${extra.length ? ", " + extra.join(", ") : ""}`;
+  }
   if (e.type === "HIL") return `HIL ${e.phase}: ${e.queue || ""} ${e.decision || ""}`.trim();
   if (e.type === "ShieldChain") return `Shield ${e.gate}: ${e.blocked_by ? "blocked by " + e.blocked_by : "passed"}`;
   return e.type;
@@ -75,7 +80,14 @@ async function init() {
   $("title").textContent = traceId;
   const worst = ["failure", "blocked", "hil"].find(k => spans.some(s => s.status === k)) || "ok";
   const lede = $("lede");
-  lede.append(K9.status(worst), ` · ${events[0].app} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`);
+  const calls = events.filter(e => e.type === "LLMCall");
+  const counted = calls.filter(e => e.tokens_in != null || e.tokens_out != null);
+  const sum = k => counted.reduce((n, e) => n + (e[k] || 0), 0);
+  const cost = {};
+  for (const e of calls) if (typeof e.cost === "number") cost[e.currency || "USD"] = (cost[e.currency || "USD"] || 0) + e.cost;
+  lede.append(K9.status(worst), ` · ${events[0].app} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`,
+    ` · ${calls.length} model calls · tokens ${K9.tokens(sum("tokens_in"), counted.length, calls.length)} in / ${K9.tokens(sum("tokens_out"), counted.length, calls.length)} out`,
+    Object.keys(cost).length ? ` · cost ${K9.cost(cost)}` : "");
 
   const c = $("content");
   const wf = K9.el("div", { class: "wf" });
@@ -101,6 +113,24 @@ async function init() {
   if (errs.length) {
     c.append(K9.el("h2", {}, "How it ended"), K9.table([{ label: "Where" }, { label: "Outcome" }, { label: "Error" }],
       errs.map(s => ({ cells: [`${s.level} ${s.name}`, K9.status(s.status), s.error] }))));
+  }
+
+  if (calls.length) {
+    c.append(K9.el("h2", {}, "Model calls"), K9.table(
+      [{ label: "Agent" }, { label: "Model" }, { label: "How it was chosen" }, { label: "Could have used" },
+       { label: "Tokens in", num: 1 }, { label: "Tokens out", num: 1 }, { label: "Time", num: 1 }, { label: "Attempts", num: 1 },
+       { label: "Stopped" }, { label: "Cost", num: 1 }],
+      calls.map(e => ({ cells: [
+        e.agent || "–",
+        e.model_alias && e.model_alias !== e.model ? `${e.model} (${e.model_alias})` : (e.model || "–"),
+        e.router ? [e.router, e.route_strategy, e.route_score != null ? `score ${e.route_score}` : "",
+                    (e.route_required_capabilities || []).length ? `needs ${e.route_required_capabilities.join(", ")}` : ""]
+                   .filter(Boolean).join(" · ") : "not recorded",
+        (e.route_eligible || []).join(", ") || "–",
+        K9.num(e.tokens_in), K9.num(e.tokens_out), K9.ms(e.latency_ms), K9.num(e.attempts), e.finish_reason || "–",
+        typeof e.cost === "number" ? K9.cost({ [e.currency || "USD"]: e.cost }) : "–"] }))),
+      K9.el("p", { class: "lede" }, "Tokens as the model server reported them; cost only for models the application's catalog gives a price. " +
+        "Click a model call in Events below for the router's full reasoning."));
   }
 
   c.append(K9.el("h2", {}, "Events"));

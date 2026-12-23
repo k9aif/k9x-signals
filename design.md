@@ -42,7 +42,9 @@ in the first release, so K9-AIF traces can also open in those tools.
 4. **No lifecycle events.** No start/end/error for routers, orchestrators, squads and agents. Closed 2026-12-23.
 5. **No token counts.** `LLMCall.tokens_in` / `tokens_out` are empty for every application: `BaseLLM.generate()`
    returns text only and no backend or router fills `InferenceResponse.token_usage`. Found 2026-12-23 on
-   docling-granite. Open: closing it changes the inference contract across backends (framework decision).
+   docling-granite. Closed in k9-aif 1.41.0 without changing the contract: backends return `LLMText`, a `str`
+   with the server's counts; `LLMCall` also carries the routing decision, attempts, finish reason and, with
+   catalog pricing, cost. Shown in Signals 1.1.0.
 6. **Free text at `metadata`.** A Shield check's message quotes what it matched, and an exception's message can
    quote the document; both reached the sink. Found 2026-12-23 on docling-granite (a poisoned invoice's
    phrases in the record); closed in 1.40.0 before release (`TEXT_KEYS`, stripped at any depth).
@@ -79,7 +81,8 @@ Same shape as the other k9x apps: FastAPI backend + one static HTML/JS page, pod
   then ok). A failure is counted once, where it began (the deepest level), not at every level it
   passed through. Events of one trace are ordered by `ts`, then the framework's `seq`.
 - **Views:**
-  - Overview per app: requests, LLM calls by model, tokens in/out, p50/p95 latency, Shield blocks
+  - Overview per app: requests, LLM calls by model, tokens in/out, cost, truncated and retried calls (1.1.0),
+    how models were chosen (1.1.0), p50/p95 latency, Shield blocks
     by check, HIL raised / pending / decided and median wait, errors. Time range picker.
   - Agents: table of agents with runs, error rate, mean duration, LLM calls per run (built as a table on
     the Overview in 1.0.0).

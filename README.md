@@ -20,7 +20,9 @@ trial).
 
 ## Release status
 
-1.0.0 is the first release. Stable here means:
+1.1.0 adds what each model call recorded (k9-aif 1.41.0): tokens, cost for priced models, calls that stopped at
+their token limit or were retried, and how the router chose the model, on the Overview and each request's page.
+1.0.0 was the first release. Stable here means:
 
 - **Built and tested:** ingest from Kafka with duplicates stored once and invalid events
   dead-lettered; the Overview (requests by outcome, models with p50/p95 latency and tokens,
@@ -30,10 +32,11 @@ trial).
   Squad and Agent and check every count. Run on docling-granite against the real Granite models
   (2026-12-23): a clean invoice and a poisoned one, 31 events; the Overview showed 2 requests (1 ok,
   1 blocked by `PaymentDiversionCheck`), 6 model calls and both agents as run, and no document text.
-- **Tokens:** shown as 0. The framework does not yet report token counts from any model backend
-  (`LLMCall.tokens_in` / `tokens_out` are empty for every application).
+- **Tokens and cost:** as the model server reported them, from applications on k9-aif 1.41.0 or later; events
+  from older versions show "not reported", never 0. Cost appears only for models the application's catalog gives a
+  price (`pricing:`). Signals itself runs on k9-aif 1.40.0 or later: it reads the events, whatever version sent them.
 - **Not yet:** a live tail, the governance and HIL funnel views, the in-app
-  updater. Until k9-aif 1.40.0 is on PyPI, the container build cannot install it.
+  updater.
 - **Access:** signals.k9x.ai (port 8017 behind the Cloudflare tunnel), with the app's own sign-in: set `SIGNALS_PASSWORD` and `SIGNALS_SESSION_SECRET` before it starts, since traces name internal agents. With no password the pages are off and only `/api/health` answers. Keycloak sign-in is planned.
 
 ## Pages

@@ -103,7 +103,9 @@ async function load() {
     figure(K9.num(r.total), "requests"), figure(K9.num(r.ok), "completed"), figure(K9.num(r.failure), "failed"),
     figure(K9.num(r.blocked), "blocked by governance"), figure(K9.num(r.hil), "went to a person"),
     figure(K9.num(ov.llm.calls), "model calls"),
-    figure(`${K9.num(ov.llm.tokens_in)} / ${K9.num(ov.llm.tokens_out)}`, "tokens in / out"),
+    figure(ov.llm.reported ? `${K9.num(ov.llm.tokens_in)} / ${K9.num(ov.llm.tokens_out)}` : "not reported",
+           ov.llm.reported && ov.llm.reported < ov.llm.calls ? `tokens in / out (${ov.llm.reported} of ${ov.llm.calls} calls)` : "tokens in / out"),
+    figure(K9.cost(ov.llm.cost), "model cost (priced models)"),
     figure(K9.num(h.pending), "waiting for a person"), figure(K9.ms(h.median_wait_ms), "median wait for a decision")));
 
   c.append(K9.el("h2", {}, "Recent requests"));
@@ -115,9 +117,9 @@ async function load() {
   const q = `/api/traces?app=${encodeURIComponent(app)}&hours=${hours}&limit=50${traceFilter ? `&status=${traceFilter}` : ""}`;
   const { traces } = await K9.get(q);
   c.append(K9.table(
-    [{ label: "Started" }, { label: "Request" }, { label: "Entry" }, { label: "Status" }, { label: "Model calls", num: 1 }, { label: "Events", num: 1 }, { label: "Duration", num: 1 }],
+    [{ label: "Started" }, { label: "Request" }, { label: "Entry" }, { label: "Status" }, { label: "Model calls", num: 1 }, { label: "Tokens", num: 1 }, { label: "Events", num: 1 }, { label: "Duration", num: 1 }],
     traces.map(t => ({
-      cells: [K9.when(t.started), t.trace_id, t.root || "–", K9.status(t.status), K9.num(t.llm_calls), K9.num(t.events), K9.ms(t.duration_ms)],
+      cells: [K9.when(t.started), t.trace_id, t.root || "–", K9.status(t.status), K9.num(t.llm_calls), K9.num(t.tokens), K9.num(t.events), K9.ms(t.duration_ms)],
       onclick: () => { location.href = `/trace/${encodeURIComponent(t.trace_id)}?app=${encodeURIComponent(app)}&hours=${hours}`; },
     })), { empty: "No requests in this period." }));
 
@@ -126,9 +128,20 @@ async function load() {
   two.append(left, right);
   c.append(two);
 
-  left.append(K9.el("h2", {}, "Models"), K9.table(
-    [{ label: "Model" }, { label: "Calls", num: 1 }, { label: "Tokens in", num: 1 }, { label: "Tokens out", num: 1 }, { label: "p50", num: 1 }, { label: "p95", num: 1 }],
-    ov.llm.by_model.map(m => ({ cells: [m.model, K9.num(m.calls), K9.num(m.tokens_in), K9.num(m.tokens_out), K9.ms(m.p50_ms), K9.ms(m.p95_ms)] }))));
+  c.append(K9.el("h2", {}, "Models"), K9.table(
+    [{ label: "Model" }, { label: "Calls", num: 1 }, { label: "Tokens in", num: 1 }, { label: "Tokens out", num: 1 }, { label: "Cost", num: 1 },
+     { label: "p50", num: 1 }, { label: "p95", num: 1 }, { label: "Stopped at limit", num: 1 }, { label: "Retried", num: 1 }],
+    ov.llm.by_model.map(m => ({ cells: [m.model, K9.num(m.calls), K9.tokens(m.tokens_in, m.reported, m.calls), K9.tokens(m.tokens_out, m.reported, m.calls),
+                                        K9.cost(m.cost), K9.ms(m.p50_ms), K9.ms(m.p95_ms), K9.num(m.truncated), K9.num(m.retried)] }))),
+    K9.el("p", { class: "lede" }, "Tokens as the model server reported them (k9-aif 1.41 or later); cost only for models the application's catalog gives a price. " +
+      "Stopped at limit: the model ran out of tokens before finishing its answer."));
+
+  c.append(K9.el("h2", {}, "How models were chosen"));
+  if (ov.llm.default_fallbacks) c.append(K9.el("p", { class: "lede" },
+    `${K9.num(ov.llm.default_fallbacks)} calls matched no routing rule and went to the default model.`));
+  c.append(K9.table([{ label: "Router" }, { label: "Strategy" }, { label: "Model" }, { label: "Calls", num: 1 }],
+      ov.llm.routing.map(r => ({ cells: [r.router, r.strategy, r.model, K9.num(r.calls)] })),
+      { empty: "No routing recorded in this period (k9-aif 1.41 or later records it)." }));
 
   const g = ov.governance;
   right.append(K9.el("h2", {}, "Governance"),
@@ -148,8 +161,8 @@ async function load() {
     ov.errors.map(e => ({ cells: [e.error_type, `${e.level} ${e.name || ""}`, K9.num(e.count)] })), { empty: "No failures in this period." }));
 
   c.append(K9.el("h2", {}, "Agents"), K9.table(
-    [{ label: "Agent" }, { label: "Runs", num: 1 }, { label: "Failed", num: 1 }, { label: "Blocked", num: 1 }, { label: "To a person", num: 1 }, { label: "Model calls", num: 1 }, { label: "Mean duration", num: 1 }],
-    ov.agents.map(a => ({ cells: [a.agent, K9.num(a.runs), K9.num(a.failures), K9.num(a.blocked), K9.num(a.hil), K9.num(a.llm_calls), K9.ms(a.mean_ms)] }))));
+    [{ label: "Agent" }, { label: "Runs", num: 1 }, { label: "Failed", num: 1 }, { label: "Blocked", num: 1 }, { label: "To a person", num: 1 }, { label: "Model calls", num: 1 }, { label: "Tokens", num: 1 }, { label: "Mean duration", num: 1 }],
+    ov.agents.map(a => ({ cells: [a.agent, K9.num(a.runs), K9.num(a.failures), K9.num(a.blocked), K9.num(a.hil), K9.num(a.llm_calls), K9.num(a.tokens), K9.ms(a.mean_ms)] }))));
 }
 
 init().catch(e => { $("content").append(K9.el("div", { class: "err" }, String(e.message || e))); });

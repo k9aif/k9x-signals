@@ -3,7 +3,7 @@
 # K9X Signals
 """Tests run offline: SQLite in a temporary folder, no Kafka consumer, the framework in test mode.
 
-k9-aif 1.40.0 is required (trace sinks). Until it is on PyPI, the sibling checkout
+k9-aif 1.41.0 is required (trace sinks; token counts and routing on model calls). Until it is on PyPI, the sibling checkout
 ``../../k9-aif-framework`` is used when the installed one is older (ecosystem sys.path pattern)."""
 
 import os
@@ -12,7 +12,7 @@ from pathlib import Path
 
 _FRAMEWORK = Path(__file__).resolve().parents[3] / "k9-aif-framework"
 try:
-    from k9_aif_abb.k9_core.signals import BaseSignalSink  # noqa: F401
+    from k9_aif_abb.k9_core.inference.llm_text import LLMText  # noqa: F401  (1.41.0)
 except ImportError:
     if _FRAMEWORK.is_dir():
         sys.path.insert(0, str(_FRAMEWORK))

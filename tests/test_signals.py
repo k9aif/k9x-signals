@@ -26,6 +26,16 @@ from k9_aif_abb.k9_core.router.k9_event_router import K9EventRouter
 from k9_aif_abb.k9_factories.signal_sink_factory import SignalSinkFactory
 from k9_aif_abb.k9_signals.kafka_signal_sink import KafkaSignalSink
 from k9_aif_abb.k9_squad.base_squad import BaseSquad
+from k9_aif_abb.k9_core.inference.base_llm import BaseLLM
+from k9_aif_abb.k9_core.inference.llm_text import LLMText
+from k9_aif_abb.k9_factories.model_router_factory import ModelRouterFactory
+from k9_aif_abb.k9_inference.catalog.model_catalog import ModelCatalog
+from k9_aif_abb.k9_inference.models.inference_request import InferenceRequest
+from k9_aif_abb.k9_inference.routers import k9_model_router as kmr
+from k9_aif_abb.k9_inference.routers.k9_model_router import K9ModelRouter
+from k9_aif_abb.k9_storage.routing_state_store import RoutingStateStore
+from k9_aif_abb.k9_storage.sqlite_database_storage import SQLiteDatabaseStorage
+from k9_aif_abb.k9_utils.llm_invoke import llm_invoke
 from k9_aif_abb.k9_utils.trace_events import emit_trace_event
 
 from signals import api
@@ -45,10 +55,34 @@ class _Gov:
         return payload
 
 
+# The model call goes through the framework's own path (llm_invoke -> K9ModelRouter -> a backend), so the
+# event Signals counts is the one an application really sends (k9-aif 1.41.0: tokens, routing, cost).
+CATALOG = {"default_model": "granite", "models": {
+    "granite": {"provider": "ollama", "llm_ref": "granite", "capabilities": ["extraction"],
+                "pricing": {"input_per_million": 1.0, "output_per_million": 5.0, "currency": "USD"}}}}
+INFERENCE = {"inference": {"model_catalog": CATALOG, "llm_factory": {"models": {"granite": {"model": "granite4:8b"}}}}}
+
+
+class _Granite(BaseLLM):
+    """The model server: reports 100 tokens in, 20 out."""
+
+    async def generate(self, prompt, system_prompt=None):
+        return LLMText("approved", tokens_in=100, tokens_out=20, finish_reason="stop")
+
+
+@pytest.fixture(autouse=True)
+def _model(monkeypatch):
+    router = K9ModelRouter(catalog=ModelCatalog(CATALOG),
+                           config={"inference": {"router": {"learning": {"refresh_seconds": 0}}}},
+                           state_store=RoutingStateStore(SQLiteDatabaseStorage(db_path=":memory:")))
+    monkeypatch.setattr(kmr.LLMFactory, "get", staticmethod(lambda ref: _Granite()))
+    monkeypatch.setattr(ModelRouterFactory, "get_router", staticmethod(lambda config: router))
+
+
 class InvoiceAgent(BaseAgent):
     def execute(self, payload):
-        emit_trace_event({"type": "LLMCall", "agent": "InvoiceAgent", "model": "granite", "provider": "ollama",
-                          "latency_ms": 40, "tokens_in": 100, "tokens_out": 20, "prompt": "pay vendor 42"})
+        llm_invoke(INFERENCE, InferenceRequest(prompt="pay vendor 42", task_type="extraction",
+                                               metadata={"agent": "InvoiceAgent"}), max_retries=1)
         if payload.get("fail"):
             raise RuntimeError("model unreachable")
         if payload.get("amount", 0) > 10000:
@@ -140,15 +174,18 @@ def test_the_overview_counts_are_what_the_application_did(tmp_path):
     ov = _client().get("/api/overview", params={"app": "ap-demo", "hours": 1}).json()
     assert ov["requests"] == {"total": 5, "ok": 2, "failure": 1, "blocked": 1, "hil": 1}
     assert ov["llm"]["calls"] == 4 and ov["llm"]["tokens_in"] == 400 and ov["llm"]["tokens_out"] == 80
+    assert ov["llm"]["reported"] == 4 and ov["llm"]["truncated"] == 0 and ov["llm"]["retried"] == 0
+    assert ov["llm"]["cost"] == {"USD": pytest.approx(4 * (100 * 1.0 + 20 * 5.0) / 1_000_000)}
+    assert ov["llm"]["routing"] == [{"router": "K9ModelRouter", "strategy": "rules", "model": "granite4:8b", "calls": 4}]
     (model,) = ov["llm"]["by_model"]
-    assert model["model"] == "granite" and model["p50_ms"] == 40
+    assert model["model"] == "granite4:8b" and model["reported"] == 4 and model["p50_ms"] is not None
     assert ov["governance"]["shield_blocks"] == [{"check": "PromptInjectionCheck", "blocks": 1}]
     assert ov["governance"]["agents_blocked"] == 1
     assert ov["hil"]["raised"] == 1 and ov["hil"]["pending"] == 1 and ov["hil"]["by_queue"] == {"ap-review": 1}
     assert ov["errors"] == [{"error_type": "RuntimeError", "level": "agent", "name": "InvoiceAgent", "count": 1}]
     (agent,) = ov["agents"]
     assert agent == {"agent": "InvoiceAgent", "runs": 5, "failures": 1, "blocked": 1, "hil": 1,
-                     "mean_ms": agent["mean_ms"], "llm_calls": 4}
+                     "mean_ms": agent["mean_ms"], "llm_calls": 4, "tokens": 480}
 
     # the person decides; the resume shows as decided, and the request's path continues
     router.state_store = _Store()

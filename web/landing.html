@@ -42,11 +42,13 @@
       <tbody>
         <tr><td><b>Applications</b></td><td>Every application sending signals, with its requests in the period and how many failed, were
           blocked by governance, or went to a person.</td></tr>
-        <tr><td><b>Overview</b></td><td>Requests by outcome. Model calls by model, with p50 and p95 latency. Shield blocks by check.
+        <tr><td><b>Overview</b></td><td>Requests by outcome. Model calls by model: tokens in and out, cost for priced models, p50 and p95 latency, calls
+          that stopped at their token limit or needed a retry, and how the router chose each model. Shield blocks by check.
           Requests sent to people: sent, decided, still waiting, and the median wait. Failures, each counted once where
-          it began. Each agent's runs, failures and mean duration.</td></tr>
+          it began. Each agent's runs, failures, tokens and mean duration.</td></tr>
         <tr><td><b>One request</b></td><td>Its path as a timeline: Router, Orchestrator, Squad and each Agent, with every model call,
-          governance check and hand-off to a person in place, and how each step ended.</td></tr>
+          governance check and hand-off to a person in place, and how each step ended. Each model call's tokens, cost, and
+          the models the router could have used.</td></tr>
       </tbody>
     </table>
   </section>
@@ -112,12 +114,13 @@
     <table>
       <thead><tr><th>Kept</th><th>Never kept</th><th>Not yet</th></tr></thead>
       <tbody><tr>
-        <td>Who ran, in what order, for how long; each model call's model and latency; each governance decision and the
+        <td>Who ran, in what order, for how long; each model call's model, latency, token counts as the model server reported them, cost when the model has a
+          price, and how the router chose it; each governance decision and the
           check that made it; each request sent to a person, the decision, who made it and how long it took.</td>
         <td>Documents, prompts, answers, reviewers' comments, and error or check messages, which can quote the
           request.</td>
-        <td>Token counts (the framework does not report them yet). A live view of events, governance and HIL funnel
-          views, and single sign-on.</td>
+        <td>A live view of events, governance and HIL funnel views, and single sign-on. Streamed model calls carry no
+          token counts yet.</td>
       </tr></tbody>
     </table>
   </section>
