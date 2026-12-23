@@ -1,7 +1,7 @@
 # K9X Signals: design note (v0.1, for review)
 
 Status: draft, 2026-12-15; scope decision 2026-12-21. Steps 1 to 3 of section 7 built in the framework
-2026-12-23 (unreleased, planned 1.40.0); the app (steps 4 to 6) not built.
+2026-12-23, k9-aif 1.40.0 (prepared; PyPI publish pending); the app (steps 4 to 6) not built.
 
 ## 1. Purpose
 
