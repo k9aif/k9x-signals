@@ -21,6 +21,9 @@
       <option value="168">last 7 days</option><option value="720">last 30 days</option>
     </select>
   </label>
+  <label id="envwrap" hidden>Environment
+    <select id="env"><option value="">all</option></select>
+  </label>
 </nav>
 <div class="layout">
   <aside class="apps" aria-label="Applications">
@@ -39,7 +42,10 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-let traceFilter = null, current = null;
+let traceFilter = null;
+// What the Overview shows: one application, or every application of a project (declared by each application in
+// its own signals: block, k9-aif 1.42 or later; Signals discovers them from the events).
+let current = null;                        // {kind: "app" | "project", name}
 
 function ago(iso) {
   if (!iso) return "–";
@@ -50,32 +56,74 @@ function ago(iso) {
   return `${Math.round(s / 86400)} days ago`;
 }
 
-// The left pane: every application seen, its requests in the period and how many did not complete.
+function summary(r) {
+  const parts = [`${K9.num(r.total)} requests`];
+  if (r.failure) parts.push(K9.el("span", { class: "status failure" }, `${K9.num(r.failure)} failed`));
+  if (r.blocked) parts.push(K9.el("span", { class: "status blocked" }, `${K9.num(r.blocked)} blocked`));
+  if (r.hil) parts.push(K9.el("span", { class: "status hil" }, `${K9.num(r.hil)} to a person`));
+  const meta = K9.el("span", { class: "meta" });
+  parts.forEach((p, i) => { if (i) meta.append(" · "); meta.append(p); });
+  return meta;
+}
+
+function pick(kind, name) { current = { kind, name }; traceFilter = null; pane(); load(); }
+function isOn(kind, name) { return current && current.kind === kind && current.name === name; }
+
+// The left pane: applications grouped by the project they declared, each with its requests in the period and
+// how many did not complete. A project opens the Overview of all its applications together.
 async function pane() {
-  const { apps } = await K9.get(`/api/apps?hours=${$("hours").value}`);
+  const env = $("env").value;
+  const { apps } = await K9.get(`/api/apps?hours=${$("hours").value}${env ? `&env=${encodeURIComponent(env)}` : ""}`);
   const ul = $("apps");
   ul.replaceChildren();
+  const groups = new Map();
   for (const a of apps) {
-    const r = a.requests || { total: 0, ok: 0 };
-    const parts = [`${K9.num(r.total)} requests`];
-    if (r.failure) parts.push(K9.el("span", { class: "status failure" }, `${K9.num(r.failure)} failed`));
-    if (r.blocked) parts.push(K9.el("span", { class: "status blocked" }, `${K9.num(r.blocked)} blocked`));
-    if (r.hil) parts.push(K9.el("span", { class: "status hil" }, `${K9.num(r.hil)} to a person`));
-    const meta = K9.el("span", { class: "meta" });
-    parts.forEach((p, i) => { if (i) meta.append(" · "); meta.append(p); });
-    ul.append(K9.el("li", {},
-      K9.el("button", { class: a.app === current ? "on" : "", title: `last event ${K9.when(a.last)}`,
-                        on: { click: () => { current = a.app; traceFilter = null; pane(); load(); } } },
-        K9.el("b", {}, a.app), meta, K9.el("span", { class: "last" }, `last event ${ago(a.last)}`))));
+    const key = a.project || "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(a);
+  }
+  const keys = [...groups.keys()].sort((x, y) => (x === "") - (y === "") || x.localeCompare(y));
+  const projects = keys.some(k => k);
+  for (const key of keys) {
+    const list = groups.get(key);
+    if (projects) {
+      if (key) {
+        const total = { total: 0, failure: 0, blocked: 0, hil: 0 };
+        for (const a of list) for (const k of Object.keys(total)) total[k] += (a.requests || {})[k] || 0;
+        const teams = [...new Set(list.map(a => a.team).filter(Boolean))];
+        ul.append(K9.el("li", { class: "project" },
+          K9.el("button", { class: isOn("project", key) ? "on" : "", on: { click: () => pick("project", key) } },
+            K9.el("span", { class: "kind" }, "project"), K9.el("b", {}, key),
+            teams.length ? K9.el("span", { class: "last" }, `team ${teams.join(", ")}`) : "", summary(total))));
+      } else {
+        ul.append(K9.el("li", { class: "project none" }, "No project declared"));
+      }
+    }
+    for (const a of list) {
+      ul.append(K9.el("li", { class: projects ? "inproject" : "" },
+        K9.el("button", { class: isOn("app", a.app) ? "on" : "", title: `last event ${K9.when(a.last)}`,
+                          on: { click: () => pick("app", a.app) } },
+          K9.el("b", {}, a.app), summary(a.requests || { total: 0 }),
+          K9.el("span", { class: "last" }, `${a.envs.length ? a.envs.join(", ") + " · " : ""}last event ${ago(a.last)}`))));
+    }
   }
   return apps;
+}
+
+function envOptions(apps) {
+  const envs = [...new Set(apps.flatMap(a => a.envs || []))].sort();
+  const sel = $("env"), keep = sel.value || params.get("env") || "";
+  sel.replaceChildren(K9.el("option", { value: "" }, "all"), ...envs.map(e => K9.el("option", { value: e }, e)));
+  sel.value = envs.includes(keep) ? keep : "";
+  $("envwrap").hidden = !envs.length;
 }
 
 async function init() {
   await K9.header();
   if (params.get("hours")) $("hours").value = params.get("hours");
-  const apps = await pane();
-  if (!apps.length) {
+  const all = (await K9.get(`/api/apps?hours=${$("hours").value}`)).apps;
+  envOptions(all);
+  if (!all.length) {
     $("apps").append(K9.el("li", { class: "none" }, "None yet."));
     $("content").append(K9.el("div", { class: "empty" },
       "No events yet. Turn on Signals in an application built on K9-AIF (k9-aif 1.40 or later): ",
@@ -83,8 +131,11 @@ async function init() {
       " in its config.yaml, then run a request."));
     return;
   }
-  current = apps.some(a => a.app === params.get("app")) ? params.get("app") : apps[0].app;
+  const projects = new Set(all.map(a => a.project).filter(Boolean));
+  if (params.get("project") && projects.has(params.get("project"))) current = { kind: "project", name: params.get("project") };
+  else current = { kind: "app", name: all.some(a => a.app === params.get("app")) ? params.get("app") : all[0].app };
   $("hours").onchange = () => { traceFilter = null; pane(); load(); };
+  $("env").onchange = () => { traceFilter = null; pane(); load(); };
   pane();
   load();
 }
@@ -97,10 +148,15 @@ function load() {
 }
 
 async function render() {
-  const app = current, hours = $("hours").value;
-  history.replaceState(null, "", `/app?app=${encodeURIComponent(app)}&hours=${hours}`);
-  $("title").textContent = app;
-  const ov = await K9.get(`/api/overview?app=${encodeURIComponent(app)}&hours=${hours}`);
+  const hours = $("hours").value, env = $("env").value;
+  const target = `${current.kind}=${encodeURIComponent(current.name)}${env ? `&env=${encodeURIComponent(env)}` : ""}`;
+  const app = current.kind === "app" ? current.name : null;
+  history.replaceState(null, "", `/app?${target}&hours=${hours}`);
+  $("title").textContent = current.kind === "project" ? `Project ${current.name}` : current.name;
+  $("lede").textContent = (current.kind === "project"
+    ? "Every application of this project, together"
+    : "What the application's routers, orchestrators, squads and agents did") + (env ? `, in ${env}.` : ".");
+  const ov = await K9.get(`/api/overview?${target}&hours=${hours}`);
   const c = $("content");
   c.replaceChildren();
   const r = ov.requests, h = ov.hil;
@@ -119,13 +175,18 @@ async function render() {
     filters.append(K9.el("button", { class: traceFilter === key ? "on" : "", on: { click: () => { traceFilter = key; load(); } } }, label));
   }
   c.append(filters);
-  const q = `/api/traces?app=${encodeURIComponent(app)}&hours=${hours}&limit=50${traceFilter ? `&status=${traceFilter}` : ""}`;
+  const q = `/api/traces?${target}&hours=${hours}&limit=50${traceFilter ? `&status=${traceFilter}` : ""}`;
   const { traces } = await K9.get(q);
-  c.append(K9.table(
-    [{ label: "Started" }, { label: "Request" }, { label: "Entry" }, { label: "Status" }, { label: "Model calls", num: 1 }, { label: "Tokens", num: 1 }, { label: "Events", num: 1 }, { label: "Duration", num: 1 }],
+  const showApp = !app, showEnv = !env && traces.some(t => t.env);
+  const head = [{ label: "Started" }, { label: "Request" }];
+  if (showApp) head.push({ label: "Application" });
+  if (showEnv) head.push({ label: "Environment" });
+  head.push({ label: "Entry" }, { label: "Status" }, { label: "Model calls", num: 1 }, { label: "Tokens", num: 1 }, { label: "Events", num: 1 }, { label: "Duration", num: 1 });
+  c.append(K9.table(head,
     traces.map(t => ({
-      cells: [K9.when(t.started), t.trace_id, t.root || "–", K9.status(t.status), K9.num(t.llm_calls), K9.num(t.tokens), K9.num(t.events), K9.ms(t.duration_ms)],
-      onclick: () => { location.href = `/trace/${encodeURIComponent(t.trace_id)}?app=${encodeURIComponent(app)}&hours=${hours}`; },
+      cells: [K9.when(t.started), t.trace_id, ...(showApp ? [t.app || "–"] : []), ...(showEnv ? [t.env || "–"] : []),
+              t.root || "–", K9.status(t.status), K9.num(t.llm_calls), K9.num(t.tokens), K9.num(t.events), K9.ms(t.duration_ms)],
+      onclick: () => { location.href = `/trace/${encodeURIComponent(t.trace_id)}?${target}&hours=${hours}`; },
     })), { empty: "No requests in this period." }));
 
   const two = K9.el("div", { class: "two" });

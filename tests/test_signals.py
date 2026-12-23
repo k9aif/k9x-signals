@@ -319,3 +319,41 @@ def test_pages_link_assets_by_content_version():
     assert "immutable" in c.get(f"/assets/app.js?v={tag}").headers["cache-control"]
     assert c.get("/assets/app.js").headers["cache-control"] == "no-cache"
     assert c.get("/assets/app.js?v=old").headers["cache-control"] == "no-cache"
+
+
+def _request(ingest, app, trace_id, *, project=None, team=None, env=None, fail=False):
+    """One request's Lifecycle events as an application on k9-aif 1.42.0 sends them, labels included."""
+    labels = {k: v for k, v in (("project", project), ("team", team), ("env", env)) if v}
+    base = {"app": app, "trace_id": trace_id, **labels}
+    now = datetime.now(timezone.utc)
+    for seq, (level, phase) in enumerate((("router", "start"), ("agent", "start"),
+                                          ("agent", "error" if fail else "end"), ("router", "end"))):
+        e = {**base, "type": "Lifecycle", "level": level, "name": level, "phase": phase, "seq": seq,
+             "ts": (now + timedelta(milliseconds=seq)).isoformat()}
+        if phase == "error":
+            e.update(kind="failure", error_type="RuntimeError")
+        ingest.handle(e)
+
+
+def test_applications_are_discovered_with_their_project_and_environments():
+    ing = api.ingest()
+    _request(ing, "intake", "t1", project="documents", team="ap-ops", env="prod")
+    _request(ing, "intake", "t2", project="documents", team="ap-ops", env="dev", fail=True)
+    _request(ing, "classify", "t3", project="documents", env="prod")
+    _request(ing, "legacy", "t4")                                   # an app that declares nothing
+    c = _client()
+    apps = {a["app"]: a for a in c.get("/api/apps", params={"hours": 1}).json()["apps"]}
+    assert apps["intake"]["project"] == "documents" and apps["intake"]["team"] == "ap-ops"
+    assert apps["intake"]["envs"] == ["dev", "prod"] and apps["intake"]["requests"]["total"] == 2
+    assert apps["legacy"]["project"] is None and apps["legacy"]["envs"] == []
+
+    prod = {a["app"]: a for a in c.get("/api/apps", params={"hours": 1, "env": "prod"}).json()["apps"]}
+    assert set(prod) == {"intake", "classify"} and prod["intake"]["requests"]["failure"] == 0
+
+    project = c.get("/api/overview", params={"project": "documents", "hours": 1}).json()
+    assert project["requests"] == {"total": 3, "ok": 2, "failure": 1, "blocked": 0, "hil": 0}
+    prod_only = c.get("/api/overview", params={"project": "documents", "env": "prod", "hours": 1}).json()
+    assert prod_only["requests"]["total"] == 2 and prod_only["requests"]["failure"] == 0
+    rows = c.get("/api/traces", params={"project": "documents", "hours": 1}).json()["traces"]
+    assert {(r["app"], r["env"]) for r in rows} == {("intake", "prod"), ("intake", "dev"), ("classify", "prod")}
+    assert c.get("/api/overview", params={"hours": 1}).status_code == 422

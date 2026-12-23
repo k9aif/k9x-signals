@@ -29,7 +29,7 @@ const traceId = decodeURIComponent(location.pathname.split("/").pop());
 const qs = new URLSearchParams(location.search);
 const GOV = new Set(["ShieldChain", "ZeroTrust", "ToolCallScreen", "ToolResultScreen", "GuardianSkipped", "EventGate", "OnBehalfOf", "ModelIntegrity"]);
 
-if (qs.get("app")) $("back").href = `/app?app=${encodeURIComponent(qs.get("app"))}&hours=${qs.get("hours") || 24}`;
+if (qs.get("app") || qs.get("project")) $("back").href = `/app?${qs.toString()}`;   // back to the same app or project
 
 // Lifecycle start/end pairs become spans (matched by level and name, innermost first); other events are
 // marks inside the span that was open when they happened.
@@ -85,7 +85,9 @@ async function init() {
   const sum = k => counted.reduce((n, e) => n + (e[k] || 0), 0);
   const cost = {};
   for (const e of calls) if (typeof e.cost === "number") cost[e.currency || "USD"] = (cost[e.currency || "USD"] || 0) + e.cost;
-  lede.append(K9.status(worst), ` · ${events[0].app} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`,
+  const first = events[0];
+  const where = [first.app, first.project ? `project ${first.project}` : "", first.env || ""].filter(Boolean).join(" · ");
+  lede.append(K9.status(worst), ` · ${where} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`,
     ` · ${calls.length} model calls · tokens ${K9.tokens(sum("tokens_in"), counted.length, calls.length)} in / ${K9.tokens(sum("tokens_out"), counted.length, calls.length)} out`,
     Object.keys(cost).length ? ` · cost ${K9.cost(cost)}` : "");
 

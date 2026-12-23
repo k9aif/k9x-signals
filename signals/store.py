@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import (JSON, BigInteger, Boolean, Column, DateTime, Index, Integer, MetaData, String,
-                        Table, create_engine, delete, func, insert, select, text)
+                        Table, create_engine, delete, func, insert, inspect, select, text)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 
@@ -96,6 +96,10 @@ def row_for(event: Any) -> Dict[str, Any]:
         "decision": _short(event.get("decision"), 60),
         "wait_ms": _int(event.get("wait_ms")),
         "correlation_id": _short(event.get("correlation_id"), 120),
+        # 1.2.0: the labels the application declared (k9-aif 1.42.0 signals: project, team, env)
+        "project": _short(event.get("project"), 120),
+        "team": _short(event.get("team"), 120),
+        "env": _short(event.get("env"), 60),
         "body": event,
     }
 
@@ -116,18 +120,23 @@ class EventStore(ABC):
         """Store one event. False when it was already stored (a redelivery). Raises InvalidEvent."""
 
     @abstractmethod
-    def apps(self, since: Optional[datetime] = None, until: Optional[datetime] = None) -> List[Dict[str, Any]]:
-        """Every application with events: name, event count, first and last event time. With a period,
-        also its requests in that period by status (``requests``: total, failure, blocked, hil, ok)."""
+    def apps(self, since: Optional[datetime] = None, until: Optional[datetime] = None,
+             env: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Every application with events: name, event count, first and last event time, the project and team it
+        last declared and the environments it ran in. With a period, also its requests in that period by status
+        (``requests``: total, failure, blocked, hil, ok). ``env`` counts one environment only."""
 
     @abstractmethod
-    def overview(self, app: str, since: datetime, until: datetime) -> Dict[str, Any]:
-        """Counts for one application over a period (requests, model calls, governance, HIL, agents)."""
+    def overview(self, app: Optional[str], since: datetime, until: datetime, *, project: Optional[str] = None,
+                 env: Optional[str] = None) -> Dict[str, Any]:
+        """Counts for one application, or every application of a project, over a period (requests, model calls,
+        governance, HIL, agents), optionally in one environment."""
 
     @abstractmethod
-    def traces(self, app: str, since: datetime, until: datetime, limit: int = 50,
-               status: Optional[str] = None) -> List[Dict[str, Any]]:
-        """The most recent requests of an application, newest first, with their status."""
+    def traces(self, app: Optional[str], since: datetime, until: datetime, limit: int = 50,
+               status: Optional[str] = None, *, project: Optional[str] = None,
+               env: Optional[str] = None) -> List[Dict[str, Any]]:
+        """The most recent requests of an application or a project, newest first, with their status."""
 
     @abstractmethod
     def trace(self, trace_id: str) -> List[Dict[str, Any]]:
@@ -168,6 +177,9 @@ class SqlEventStore(EventStore):
             Column("decision", String(60)),
             Column("wait_ms", BigInteger().with_variant(Integer, "sqlite")),
             Column("correlation_id", String(120)),
+            Column("project", String(120)),
+            Column("team", String(120)),
+            Column("env", String(60)),
             Column("body", JSON().with_variant(JSONB, "postgresql"), nullable=False),
             Index("ix_events_app_ts", "app", "ts"),
             Index("ix_events_trace", "trace_id", "ts"),
@@ -177,7 +189,17 @@ class SqlEventStore(EventStore):
             if self.schema:
                 conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"'))
             meta.create_all(conn)
+            self._add_label_columns(conn)
         self._lock = threading.Lock()
+
+    def _add_label_columns(self, conn) -> None:
+        """A store created before 1.2.0 has no label columns: add them (events stored before stay unlabelled)."""
+        have = {c["name"] for c in inspect(conn).get_columns("events", schema=self.schema)}
+        table = f'"{self.schema}".events' if self.schema else "events"
+        for name, size in (("project", 120), ("team", 120), ("env", 60)):
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} VARCHAR({size})"))
+        conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_events_project_ts ON {table} (project, ts)"))
 
     # ── write ──────────────────────────────────────────────────────────────
     def add(self, event: Dict[str, Any]) -> bool:
@@ -194,15 +216,32 @@ class SqlEventStore(EventStore):
             return conn.execute(delete(self.events).where(self.events.c.ts < before)).rowcount or 0
 
     # ── read ───────────────────────────────────────────────────────────────
-    def apps(self, since: Optional[datetime] = None, until: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    def apps(self, since: Optional[datetime] = None, until: Optional[datetime] = None,
+             env: Optional[str] = None) -> List[Dict[str, Any]]:
         e = self.events
-        q = select(e.c.app, func.count().label("events"), func.min(e.c.ts), func.max(e.c.ts)) \
-            .group_by(e.c.app).order_by(e.c.app)
+        where = (e.c.env == env) if env else None
+        q = select(e.c.app, func.count().label("events"), func.min(e.c.ts), func.max(e.c.ts))
+        if where is not None:
+            q = q.where(where)
+        q = q.group_by(e.c.app).order_by(e.c.app)
         with self.engine.connect() as conn:
             out = [{"app": a, "events": n, "first": _iso(f), "last": _iso(l)} for a, n, f, l in conn.execute(q)]
-            if since is not None and until is not None:
-                for row in out:
-                    row["requests"] = self._requests(conn, self._window(row["app"], since, until))
+            # 1.2.0: the project and team an application last declared, and every environment it ran in
+            labels: Dict[str, Dict[str, Any]] = {}
+            for app, project, team, envname, last in conn.execute(
+                    select(e.c.app, e.c.project, e.c.team, e.c.env, func.max(e.c.ts))
+                    .group_by(e.c.app, e.c.project, e.c.team, e.c.env)):
+                lab = labels.setdefault(app, {"project": None, "team": None, "envs": set(), "_at": None})
+                if envname:
+                    lab["envs"].add(envname)
+                if (project or team) and (lab["_at"] is None or last > lab["_at"]):
+                    lab.update(project=project, team=team, _at=last)
+            for row in out:
+                lab = labels.get(row["app"], {})
+                row["project"], row["team"] = lab.get("project"), lab.get("team")
+                row["envs"] = sorted(lab.get("envs") or [])
+                if since is not None and until is not None:
+                    row["requests"] = self._requests(conn, self._window(row["app"], since, until, env=env))
         return out
 
     def _requests(self, conn, w) -> Dict[str, int]:
@@ -215,9 +254,21 @@ class SqlEventStore(EventStore):
             by_status[s] += 1
         return {"total": len(trace_ids), **by_status}
 
-    def _window(self, app, since, until):
+    def _scope(self, app: Optional[str] = None, project: Optional[str] = None, env: Optional[str] = None):
+        """Which events: one application, or every application of a project; optionally one environment."""
         e = self.events
-        return (e.c.app == app) & (e.c.ts >= since) & (e.c.ts < until)
+        if not app and not project:
+            raise ValueError("name an application or a project")
+        cond = (e.c.app == app) if app else (e.c.project == project)
+        if app and project:
+            cond = cond & (e.c.project == project)
+        if env:
+            cond = cond & (e.c.env == env)
+        return cond
+
+    def _window(self, app, since, until, project: Optional[str] = None, env: Optional[str] = None):
+        e = self.events
+        return self._scope(app, project, env) & (e.c.ts >= since) & (e.c.ts < until)
 
     def _statuses(self, conn, trace_ids: Iterable[str]) -> Dict[str, str]:
         """Each request's worst outcome: failure > blocked > hil > ok."""
@@ -234,9 +285,10 @@ class SqlEventStore(EventStore):
                 out[tid] = kind
         return out
 
-    def overview(self, app: str, since: datetime, until: datetime) -> Dict[str, Any]:
+    def overview(self, app: Optional[str], since: datetime, until: datetime, *, project: Optional[str] = None,
+                 env: Optional[str] = None) -> Dict[str, Any]:
         e = self.events
-        w = self._window(app, since, until)
+        w = self._window(app, since, until, project, env)
         with self.engine.connect() as conn:
             trace_ids = [t for (t,) in conn.execute(
                 select(e.c.trace_id).where(w & (e.c.type == "Lifecycle") & e.c.trace_id.is_not(None)).distinct())]
@@ -307,7 +359,7 @@ class SqlEventStore(EventStore):
             raised_ids = {c for (c,) in conn.execute(select(e.c.correlation_id).where(
                 w & (e.c.type == "HIL") & (e.c.phase == "raised")))}
             resumed_ids = {c for (c,) in conn.execute(select(e.c.correlation_id).where(
-                (e.c.app == app) & (e.c.type == "HIL") & (e.c.phase == "resumed") & e.c.correlation_id.in_(raised_ids or {""})))}
+                self._scope(app, project, env) & (e.c.type == "HIL") & (e.c.phase == "resumed") & e.c.correlation_id.in_(raised_ids or {""})))}
 
             # A failure propagates (agent -> squad -> orchestrator -> router): count it once, where it began.
             origin: Dict[tuple, tuple] = {}
@@ -339,7 +391,7 @@ class SqlEventStore(EventStore):
                 a["tokens"] = tokens_by_agent.get(a["agent"])
 
         return {
-            "app": app, "since": _iso(since), "until": _iso(until),
+            "app": app, "project": project, "env": env, "since": _iso(since), "until": _iso(until),
             "requests": {"total": len(trace_ids), **by_status},
             "llm": {"calls": sum(m["calls"] for m in llm), "reported": sum(m["reported"] for m in llm),
                     "tokens_in": sum(m["tokens_in"] for m in llm), "tokens_out": sum(m["tokens_out"] for m in llm),
@@ -357,14 +409,16 @@ class SqlEventStore(EventStore):
             "agents": agents,
         }
 
-    def traces(self, app: str, since: datetime, until: datetime, limit: int = 50,
-               status: Optional[str] = None) -> List[Dict[str, Any]]:
+    def traces(self, app: Optional[str], since: datetime, until: datetime, limit: int = 50,
+               status: Optional[str] = None, *, project: Optional[str] = None,
+               env: Optional[str] = None) -> List[Dict[str, Any]]:
         e = self.events
-        w = self._window(app, since, until) & e.c.trace_id.is_not(None)
+        w = self._window(app, since, until, project, env) & e.c.trace_id.is_not(None)
         q = (select(e.c.trace_id, func.min(e.c.ts), func.max(e.c.ts), func.count(),
                     func.sum(_case(e.c.type == "LLMCall")),
                     func.sum(func.coalesce(e.c.tokens_in, 0) + func.coalesce(e.c.tokens_out, 0)),
-                    func.sum(_case((e.c.type == "LLMCall") & (e.c.tokens_in.is_not(None) | e.c.tokens_out.is_not(None)))))
+                    func.sum(_case((e.c.type == "LLMCall") & (e.c.tokens_in.is_not(None) | e.c.tokens_out.is_not(None)))),
+                    func.min(e.c.app), func.max(e.c.env))
              .where(w).group_by(e.c.trace_id).order_by(func.min(e.c.ts).desc())
              .limit(max(1, min(int(limit), 500)) * (4 if status else 1)))
         with self.engine.connect() as conn:
@@ -378,13 +432,13 @@ class SqlEventStore(EventStore):
                                & (e.c.phase == "start")).order_by(e.c.ts, e.c.seq, e.c.id)):
                     roots.setdefault(tid, f"{level} {name}")
         out = []
-        for tid, first, last, n, llm, tokens, reported in rows:
+        for tid, first, last, n, llm, tokens, reported, app_name, env_name in rows:
             st = statuses.get(tid, "ok")
             if status and st != status:
                 continue
             out.append({"trace_id": tid, "started": _iso(first), "duration_ms": int((last - first).total_seconds() * 1000),
                         "events": n, "llm_calls": int(llm or 0), "status": st, "root": roots.get(tid),
-                        "tokens": int(tokens or 0) if reported else None})
+                        "tokens": int(tokens or 0) if reported else None, "app": app_name, "env": env_name})
         return out[:limit]
 
     def trace(self, trace_id: str) -> List[Dict[str, Any]]:

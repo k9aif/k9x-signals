@@ -34,6 +34,9 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
   fields that carry prompts, outputs or HIL comments.
 - Read-only API; links to other apps open in a new tab.
 - The landing shows only the read-only demo login, and only with `SIGNALS_DEMO_PUBLIC=on`; never the admin's.
+- Projects, teams and environments are discovered from the events (labels the application declares in its
+  `signals:` block, k9-aif 1.42.0); never an admin list. Topics are per application, so an application name is
+  unique organization-wide.
 - Times are UTC in the store; the pages show local time.
 - k9x.ai palette, all light, tables over cards. The one exception is the landing hero, which carries Ravi's image (made with Grok); nothing below it is dark.
 

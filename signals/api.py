@@ -132,27 +132,38 @@ def me(user: str = Depends(login)):
 
 
 @app.get("/api/apps")
-def apps(hours: Optional[float] = None, user: str = Depends(login)):
-    """Applications with events; with ``hours``, each one's requests in that period by status."""
+def apps(hours: Optional[float] = None, env: Optional[str] = None, user: str = Depends(login)):
+    """Applications with events, their project, team and environments (discovered from the events: each
+    application declares them in its own signals: block); with ``hours``, each one's requests in that period."""
     if hours is None:
-        return {"apps": store().apps()}
+        return {"apps": store().apps(env=env)}
     since, until = window(_hours(hours))
-    return {"apps": store().apps(since, until)}
+    return {"apps": store().apps(since, until, env=env)}
+
+
+def _target(app_name: Optional[str], project: Optional[str]):
+    if not app_name and not project:
+        raise HTTPException(422, "name an application (app=) or a project (project=)")
 
 
 @app.get("/api/overview")
-def overview(app_name: str = Query(..., alias="app"), hours: float = 24, user: str = Depends(login)):
+def overview(app_name: Optional[str] = Query(None, alias="app"), project: Optional[str] = None,
+             env: Optional[str] = None, hours: float = 24, user: str = Depends(login)):
+    _target(app_name, project)
     since, until = window(_hours(hours))
-    return store().overview(app_name, since, until)
+    return store().overview(app_name, since, until, project=project, env=env)
 
 
 @app.get("/api/traces")
-def traces(app_name: str = Query(..., alias="app"), hours: float = 24, limit: int = 50,
+def traces(app_name: Optional[str] = Query(None, alias="app"), project: Optional[str] = None,
+           env: Optional[str] = None, hours: float = 24, limit: int = 50,
            status: Optional[str] = None, user: str = Depends(login)):
+    _target(app_name, project)
     if status and status not in STATUS_ORDER:
         raise HTTPException(422, f"status must be one of {STATUS_ORDER}")
     since, until = window(_hours(hours))
-    return {"traces": store().traces(app_name, since, until, limit=limit, status=status)}
+    return {"traces": store().traces(app_name, since, until, limit=limit, status=status,
+                                     project=project, env=env)}
 
 
 @app.get("/api/trace/{trace_id}")

@@ -49,6 +49,13 @@ in the first release, so K9-AIF traces can also open in those tools.
    quote the document; both reached the sink. Found 2026-12-23 on docling-granite (a poisoned invoice's
    phrases in the record); closed in 1.40.0 before release (`TEXT_KEYS`, stripped at any depth).
 
+7. **No projects or environments.** An organization runs many applications per project, each in prod and dev;
+   Signals showed a flat list of applications. Closed 2026-12-23: k9-aif 1.42.0 stamps the labels an application
+   declares in its `signals:` block (`project`, `team`, `env`) on every event; Signals 1.2.0 discovers them, groups
+   applications by project, opens a project-wide Overview and filters by environment. No admin entry: the
+   application declares what it is, as it declares its name. The K9X Enterprise Repository may later supply the
+   mapping for applications that declare none. Topics stay per application, so names are unique organization-wide.
+
 ## 4. Framework changes (k9-aif 1.40.0, minor: new behaviour, opt-in)
 
 Extend the existing bus; no parallel mechanism.

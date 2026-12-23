@@ -13,6 +13,9 @@ signals:
   app: das            # the name Signals shows; or $K9_APP_NAME
   sink: kafka         # topic k9x.signals.das
   capture: metadata   # structured fields only: never prompts, outputs or free text
+  project: acquisitions   # optional (k9-aif 1.42.0): groups applications in Signals
+  team: das-team          # optional: who owns it
+  env: prod               # optional: prod, staging, dev, ...
 ```
 
 Signals reads every `k9x.signals.<app>` topic and keeps the events in PostgreSQL (or SQLite for a
@@ -20,6 +23,11 @@ trial).
 
 ## Release status
 
+1.2.0 adds projects and environments. Signals discovers them from the events: each application declares its
+`project`, `team` and `env` in its own `signals:` block (k9-aif 1.42.0 stamps them on every event), and there is
+nothing to enter in Signals. The pane groups applications by project; a project opens one Overview for all its
+applications, and the Environment filter narrows any view to prod, dev or another environment. Applications
+that declare no project are listed under "No project declared", as before.
 1.1.0 adds what each model call recorded (k9-aif 1.41.0): tokens, cost for priced models, calls that stopped at
 their token limit or were retried, and how the router chose the model, on the Overview and each request's page.
 1.0.0 was the first release. Stable here means:
@@ -44,6 +52,11 @@ their token limit or were retried, and how the router chose the model, on the Ov
 `/` is the public landing page (what Signals shows, how it works, the demo login when made public). `/app`, after
 sign-in: a pane with every application on the left, its Overview on the right. `/trace/<id>`: one request as a
 timeline.
+
+**Projects, teams and environments.** Discovered from the events, never entered by hand. The topic is per
+application (`k9x.signals.<app>`), so applications never mix; an application's name must therefore be unique
+across the organization, whatever project it belongs to. `/app?project=<name>` opens a project's Overview,
+`&env=<name>` narrows to one environment.
 
 ## Run
 
