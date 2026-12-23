@@ -12,7 +12,7 @@ signals:
   enabled: true
   app: das            # the name Signals shows; or $K9_APP_NAME
   sink: kafka         # topic k9x.signals.das
-  capture: metadata   # field values only, never prompts or outputs
+  capture: metadata   # structured fields only: never prompts, outputs or free text
 ```
 
 Signals reads every `k9x.signals.<app>` topic and keeps the events in PostgreSQL (or SQLite for a
@@ -27,17 +27,21 @@ trial).
   governance blocks, HIL raised, decided and pending with median wait, failures counted where they
   began, agents); the Trace view (waterfall and every event); sign-in with an admin and an optional
   read-only login; retention. The tests drive five requests through a real Router, Orchestrator,
-  Squad and Agent and check every count.
-- **Not yet:** a live tail, the governance and HIL funnel views, Keycloak sign-in, the in-app
+  Squad and Agent and check every count. Run on docling-granite against the real Granite models
+  (2026-12-23): a clean invoice and a poisoned one, 31 events; the Overview showed 2 requests (1 ok,
+  1 blocked by `PaymentDiversionCheck`), 6 model calls and both agents as run, and no document text.
+- **Tokens:** shown as 0. The framework does not yet report token counts from any model backend
+  (`LLMCall.tokens_in` / `tokens_out` are empty for every application).
+- **Not yet:** a live tail, the governance and HIL funnel views, the in-app
   updater. Until k9-aif 1.40.0 is on PyPI, the container build cannot install it.
-- **Access:** internal only (LAN, port 8132). Traces name internal agents; do not expose the port.
+- **Access:** signals.k9x.ai (port 8017 behind the Cloudflare tunnel), with the app's own sign-in: set `SIGNALS_PASSWORD` and `SIGNALS_SESSION_SECRET` before it starts, since traces name internal agents. With no password the pages are off and only `/api/health` answers. Keycloak sign-in is planned.
 
 ## Run
 
 ```bash
 cp .env.example .env              # set SIGNALS_PASSWORD, KAFKA_BROKER, SIGNALS_DB_URL
 pip install -r requirements.txt
-./run.sh                          # http://127.0.0.1:8132
+./run.sh                          # http://127.0.0.1:8017
 ```
 
 Container (PowerAI): `ubuntu/build-run.sh all`. The container uses the host network, so

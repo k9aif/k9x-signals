@@ -40,6 +40,12 @@ in the first release, so K9-AIF traces can also open in those tools.
    Signals sink cannot both be registered. Closed 2026-12-23 (`add_trace_sink`).
 3. **HIL not traced.** No event for HIL raised, resumed, or the decision. Closed 2026-12-23.
 4. **No lifecycle events.** No start/end/error for routers, orchestrators, squads and agents. Closed 2026-12-23.
+5. **No token counts.** `LLMCall.tokens_in` / `tokens_out` are empty for every application: `BaseLLM.generate()`
+   returns text only and no backend or router fills `InferenceResponse.token_usage`. Found 2026-12-23 on
+   docling-granite. Open: closing it changes the inference contract across backends (framework decision).
+6. **Free text at `metadata`.** A Shield check's message quotes what it matched, and an exception's message can
+   quote the document; both reached the sink. Found 2026-12-23 on docling-granite (a poisoned invoice's
+   phrases in the record); closed in 1.40.0 before release (`TEXT_KEYS`, stripped at any depth).
 
 ## 4. Framework changes (k9-aif 1.40.0, minor: new behaviour, opt-in)
 
@@ -53,7 +59,7 @@ Extend the existing bus; no parallel mechanism.
 | App identity (built) | every event | `ts` (UTC) and `app` from `set_trace_app()` or `$K9_APP_NAME`; no config key exists yet, step 3 adds `signals.app`. |
 | Sink ABB and OOB sinks (built) | `BaseSignalSink` in `k9_core/signals/`; OOB in `k9_signals/` | `KafkaSignalSink` (topic `k9x.signals.<app>`, through `K9EventBus`), `OTelSignalSink` (one span per Lifecycle start/end, nested; `LLMCall` as `chat <model>` with OTel GenAI attributes; other events as span events; its own `TracerProvider`, so it does not reuse `OTelMonitor`, which sets the global one), `JsonlSignalSink` (local file, dev). The base: bounded queue + one worker thread (the request never waits; full queue drops, counts, logs), failed writes counted, queued events written at exit. Built by `SignalSinkFactory`. |
 | Config (built) | app YAML | `signals: {enabled, app, sink: kafka\|otel\|jsonl\|own, capture, queue_size, kafka/otel/jsonl: {...}}`, off by default. `app` required (or `$K9_APP_NAME`). Attached by `BaseRouter` and `BaseOrchestrator` when built: no code. One configuration per process. A sink that cannot be built (broker down in production) stops start-up. |
-| Capture (built: metadata only) | sink base | `capture: metadata` (default) strips content keys (`CONTENT_KEYS`) before writing; no framework event carries content today. `redacted` and `full` (section 8b) are refused until the 8b instrumentation adds content. Replaces the earlier `redact:` flag. |
+| Capture (built: metadata only) | sink base | `capture: metadata` (default) strips content keys (`CONTENT_KEYS`) and free text (`error`, `message`, `reason`, at any depth) before writing: a Shield check message quotes what it matched, and an exception message can quote the document (found wiring docling-granite, 2026-12-23). No framework event carries content today. `redacted` and `full` (section 8b) are refused until the 8b instrumentation adds content. Replaces the earlier `redact:` flag. |
 | Docs | CAPABILITIES.md row, CLAUDE.md, SKILLS.md recipe, test | Same commit (capability index test). Steps 1-2: CLAUDE.md "Trace events", CAPABILITIES.md, Developer Guide 15.4, capabilities.yaml, CHANGELOG, `tests/test_trace_sinks_1_40.py`. |
 | No event switch (decided 2026-12-23) | config | No on/off for event types: it would leave gaps in the record (section 8b). What is configured is where events go (`signals.sink`) and how much of each is kept (`signals.capture`). |
 
@@ -81,9 +87,9 @@ Same shape as the other k9x apps: FastAPI backend + one static HTML/JS page, pod
   - Trace: one `trace_id` as a timeline (router → orchestrator → squads → agents, with LLM, Shield
     and HIL events in place).
 - **Read-only.** No actions on other apps; links open them in a new tab (k9x_dashboard rule).
-- **Access:** first release internal only (PowerAI, LAN, port 8132), with its own admin and
-  optional viewer login (`.env`). Later `signals.k9x.ai` behind Keycloak (realm k9x); never public
-  without sign-in, since traces show internal agent names.
+- **Access:** signals.k9x.ai (Cloudflare tunnel to PowerAI port 8017, set up by Ravi 2026-12-23), with
+  the app's own admin and optional viewer login (`.env`); never without sign-in, since traces show
+  internal agent names. Keycloak (realm k9x) later.
 - **Dashboard:** add to `apps.yaml` and the ecosystem catalog when deployed.
 
 Question B (decided 2026-12-23): Kafka + own PostgreSQL behind a store interface, not an OTel
@@ -104,7 +110,8 @@ sink stays available for anyone with an existing observability stack.
 3. Framework: sinks + config + docs. Built 2026-12-23; release 1.40.0 (Ravi decides PyPI).
 4. App: ingest + Overview + Trace views. Built 2026-12-23 (1.0.0); tested with stand-in buses, not yet
    against a live broker.
-5. DAS wiring and the count check in section 6.
+5. DAS wiring and the count check in section 6. First live application: docling-granite (k9-aif-examples),
+   2026-12-23, its `signals:` block, run on the real Granite models, counts checked against the run.
 6. Agents and HIL views; dashboard + catalog entries.
 
 ## 8a. Product scope: commercial grade (Ravi, 2026-12-15: "state of the art, like a commercial product")
@@ -222,5 +229,6 @@ HIL database; generate a governance report for a day and check the counts agains
 - C: decided 2026-12-23, plain JS.
 - D: decided 2026-12-23, the MVP in slices: ingest, Overview and Trace first.
 - E: default capture level for das.k9x.ai (`metadata` or `redacted`), and who may read `full`.
-- Hostname: decided 2026-12-23, internal first (LAN, port 8132); signals.k9x.ai behind Keycloak later.
+- Hostname: decided 2026-12-23, internal first; the same day Ravi put signals.k9x.ai on the tunnel
+  (port 8017), so the first release is behind the app's own sign-in and Keycloak follows.
 - Timing relative to the IEEE v12 work: v12 submitted 2026-12-21; work started 2026-12-23.

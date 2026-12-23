@@ -17,8 +17,8 @@ ARG SIGNALS_COMMIT=unknown
 ARG SIGNALS_BUILT=unknown
 ENV SIGNALS_COMMIT=${SIGNALS_COMMIT} SIGNALS_BUILT=${SIGNALS_BUILT}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SIGNALS_DB_PATH=/app/runtime/signals.db
-EXPOSE 8132
+EXPOSE 8017
 HEALTHCHECK --interval=30s --timeout=8s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8132/api/health')" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8017/api/health')" || exit 1
 USER 1001
-CMD ["uvicorn", "signals.api:app", "--host", "0.0.0.0", "--port", "8132", "--log-level", "info"]
+CMD ["uvicorn", "signals.api:app", "--host", "0.0.0.0", "--port", "8017", "--log-level", "info"]

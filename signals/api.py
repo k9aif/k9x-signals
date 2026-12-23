@@ -169,7 +169,7 @@ def sign_in(body: SignIn, request: Request):
     auth.record_success(addr)
     resp = JSONResponse({"ok": True})
     resp.set_cookie(auth.COOKIE, auth.issue(body.username.strip()), max_age=auth.TTL_S, httponly=True,
-                    samesite="lax", secure=request.url.scheme == "https", path="/")
+                    samesite="lax", secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https", path="/")
     return resp
 
 

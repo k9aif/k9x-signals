@@ -20,7 +20,7 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 | `signals/auth.py` | Session cookie login (Inspector pattern) |
 | `signals/api.py` | FastAPI: read-only API and the pages |
 | `web/` | Plain JS pages: `index.html` (Overview), `trace.html`, `login.html`; `app.css`, `app.js` |
-| `ubuntu/` | `Containerfile`, `build-run.sh` (port 8132, host network) |
+| `ubuntu/` | `Containerfile`, `build-run.sh` (port 8017, host network; signals.k9x.ai through the tunnel) |
 
 ## Rules to keep
 

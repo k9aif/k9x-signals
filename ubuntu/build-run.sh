@@ -5,11 +5,11 @@
 # build  bakes the commit and build time into the image (/api/health) and passes the latest k9-aif
 #        on PyPI, so a rebuild installs a new framework release without --no-cache.
 # start  runs on the host network, so KAFKA_BROKER and SIGNALS_DB_URL in .env name the broker and the
-#        database as the host sees them. Internal first: port 8132 on the LAN, no public hostname.
+#        database as the host sees them. Port 8017; signals.k9x.ai reaches it through the Cloudflare tunnel.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-IMAGE="k9x-signals:latest"; CONTAINER="k9x-signals"; PORT=8132
+IMAGE="k9x-signals:latest"; CONTAINER="k9x-signals"; PORT=8017
 RUNTIME_HOST_DIR="${HOME}/containers/volumes/k9x-signals/runtime"
 ENV_FILE="$PROJECT_DIR/.env"
 

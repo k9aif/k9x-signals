@@ -44,7 +44,7 @@ function build(events) {
         if (open[i].level === e.level && open[i].name === e.name) {
           const s = open.splice(i, 1)[0];
           s.end = e.duration_ms !== undefined ? s.start + e.duration_ms : at;
-          if (e.phase === "error") { s.status = e.kind || "failure"; s.error = `${e.error_type}: ${e.error}`; }
+          if (e.phase === "error") { s.status = e.kind || "failure"; s.error = e.error ? `${e.error_type}: ${e.error}` : (e.error_type || "error"); }
           break;
         }
       }
