@@ -1,7 +1,7 @@
 # K9X Signals: design note (v0.1, for review)
 
-Status: draft, 2026-12-15; scope decision 2026-12-21. Steps 1 and 2 of section 7 built in the framework
-2026-12-23 (unreleased, planned 1.40.0); the rest not built.
+Status: draft, 2026-12-15; scope decision 2026-12-21. Steps 1 to 3 of section 7 built in the framework
+2026-12-23 (unreleased, planned 1.40.0); the app (steps 4 to 6) not built.
 
 ## 1. Purpose
 
@@ -33,7 +33,7 @@ in the first release, so K9-AIF traces can also open in those tools.
 
 ## 3. Gaps
 
-1. **No persistent sink.** Without an app callback every event is lost. No shared store. Open: step 3.
+1. **No persistent sink.** Without an app callback every event is lost. No shared store. Sink closed 2026-12-23 (`BaseSignalSink`); the shared store is the app (step 4).
 2. **One callback only.** `register_trace_callback` holds a single sink, so DAS's UI progress and a
    Signals sink cannot both be registered. Closed 2026-12-23 (`add_trace_sink`).
 3. **HIL not traced.** No event for HIL raised, resumed, or the decision. Closed 2026-12-23.
@@ -49,15 +49,14 @@ Extend the existing bus; no parallel mechanism.
 | Lifecycle events (built) | `BaseRouter.route()` (every subclass), `BaseOrchestrator.execute_squads()`, `BaseSquad.execute()` (every subclass), `BaseAgent` wrapper | `Lifecycle` `{level: router\|orchestrator\|squad\|agent, name, phase: start\|end\|error, duration_ms}`; error adds `kind: failure\|blocked\|hil`, `error_type`, `error` (300 chars). Router: `event_type`; orchestrator: `squads`, `parallel`. `route()`, not `deliver()`: `K9EventRouter` publishes without `deliver()` when messaging is on. Not built when no sink is attached. Not yet: `execute_stream()`. |
 | HIL events (built) | `BaseHILOrchestrator.execute_flow()` (raised), `K9EventRouter._resume()` (resumed, replies and the recovery sweep) | `HIL` `{phase: raised, correlation_id, queue, source_orchestrator, reason, priority, task_type?, published}` and `{phase: resumed, correlation_id, decision, actor, actor_role, task_id, wait_ms}`; the reviewer's comment is never included. Framework pauses (`BaseHILAdapter`) go through the same path. Both under the run's trace id. |
 | App identity (built) | every event | `ts` (UTC) and `app` from `set_trace_app()` or `$K9_APP_NAME`; no config key exists yet, step 3 adds `signals.app`. |
-| OOB sinks | new `k9_signals/` package or under `k9_monitoring/` (decide) | `KafkaSignalSink` (topic `k9x.signals.<app>`, via `K9EventBus` ownership rules), `OTelSignalSink` (spans/metrics), `JsonlSignalSink` (local file, dev). Built by a factory from config. |
-| Config | app YAML | `signals: {enabled: false, sink: kafka\|otel\|jsonl, redact: true}` Off by default. |
-| Redaction | sink base | Events carry no prompt or answer text by default; `redact: false` needed to include payloads. |
+| Sink ABB and OOB sinks (built) | `BaseSignalSink` in `k9_core/signals/`; OOB in `k9_signals/` | `KafkaSignalSink` (topic `k9x.signals.<app>`, through `K9EventBus`), `OTelSignalSink` (one span per Lifecycle start/end, nested; `LLMCall` as `chat <model>` with OTel GenAI attributes; other events as span events; its own `TracerProvider`, so it does not reuse `OTelMonitor`, which sets the global one), `JsonlSignalSink` (local file, dev). The base: bounded queue + one worker thread (the request never waits; full queue drops, counts, logs), failed writes counted, queued events written at exit. Built by `SignalSinkFactory`. |
+| Config (built) | app YAML | `signals: {enabled, app, sink: kafka\|otel\|jsonl\|own, capture, queue_size, kafka/otel/jsonl: {...}}`, off by default. `app` required (or `$K9_APP_NAME`). Attached by `BaseRouter` and `BaseOrchestrator` when built: no code. One configuration per process. A sink that cannot be built (broker down in production) stops start-up. |
+| Capture (built: metadata only) | sink base | `capture: metadata` (default) strips content keys (`CONTENT_KEYS`) before writing; no framework event carries content today. `redacted` and `full` (section 8b) are refused until the 8b instrumentation adds content. Replaces the earlier `redact:` flag. |
 | Docs | CAPABILITIES.md row, CLAUDE.md, SKILLS.md recipe, test | Same commit (capability index test). Steps 1-2: CLAUDE.md "Trace events", CAPABILITIES.md, Developer Guide 15.4, capabilities.yaml, CHANGELOG, `tests/test_trace_sinks_1_40.py`. |
 | No event switch (decided 2026-12-23) | config | No on/off for event types: it would leave gaps in the record (section 8b). What is configured is where events go (`signals.sink`) and how much of each is kept (`signals.capture`). |
 
-Open question A: is a sink a new ABB (`BaseSignalSink`) or a `BaseMonitor` implementation?
-Leaning: `BaseSignalSink`, since a monitor records metrics while a sink records events; the OTel
-sink can reuse `OTelMonitor` internals.
+Decision A (Ravi, 2026-12-23): `BaseSignalSink`, a new ABB, since a monitor records metrics while a sink
+records events.
 
 ## 5. The app: `k9x_signals` (ecosystem)
 
@@ -91,7 +90,7 @@ with an existing observability stack.
 
 1. Framework: multiple sinks + tests. Built 2026-12-23.
 2. Framework: Lifecycle and HIL events + tests. Built 2026-12-23.
-3. Framework: sinks + config + docs; release 1.40.0 (Ravi decides PyPI).
+3. Framework: sinks + config + docs. Built 2026-12-23; release 1.40.0 (Ravi decides PyPI).
 4. App: ingest + Overview + Trace views.
 5. DAS wiring and the count check in section 6.
 6. Agents and HIL views; dashboard + catalog entries.
@@ -204,7 +203,7 @@ HIL database; generate a governance report for a day and check the counts agains
 
 ## 8. Decisions needed from Ravi
 
-- A: `BaseSignalSink` ABB vs `BaseMonitor` implementation.
+- A: decided 2026-12-23, `BaseSignalSink`.
 - B: store, see 8a (Postgres MVP behind an interface, ClickHouse later).
 - C: UI stack, plain JS vs React (8a).
 - D: product scope and phases in 8a.
