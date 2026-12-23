@@ -19,7 +19,7 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 | `signals/ingest.py` | Kafka consumer → store; retention loop |
 | `signals/auth.py` | Session cookie login (Inspector pattern) |
 | `signals/api.py` | FastAPI: read-only API and the pages |
-| `web/` | Plain JS pages: `index.html` (Overview), `trace.html`, `login.html`; `app.css`, `app.js` |
+| `web/` | Plain JS pages: `landing.html` (`/`, public; `landing.css`, `hero.jpg`), `app.html` (`/app`: the applications pane and the Overview), `trace.html`, `login.html`; `app.css`, `app.js` |
 | `ubuntu/` | `Containerfile`, `build-run.sh` (port 8017, host network; signals.k9x.ai through the tunnel) |
 
 ## Rules to keep
@@ -33,8 +33,9 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 - No content in the store: the framework sink strips it at `capture: metadata`; do not add
   fields that carry prompts, outputs or HIL comments.
 - Read-only API; links to other apps open in a new tab.
+- The landing shows only the read-only demo login, and only with `SIGNALS_DEMO_PUBLIC=on`; never the admin's.
 - Times are UTC in the store; the pages show local time.
-- k9x.ai palette, all light, tables over cards.
+- k9x.ai palette, all light, tables over cards. The one exception is the landing hero, which carries Ravi's image (made with Grok); nothing below it is dark.
 
 ## Tests
 

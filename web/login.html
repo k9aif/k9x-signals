@@ -25,7 +25,7 @@ document.getElementById("f").addEventListener("submit", async ev => {
   const fd = new FormData(ev.target);
   const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: fd.get("username"), password: fd.get("password") }) });
-  if (r.ok) { location.href = "/"; return; }
+  if (r.ok) { location.href = "/app"; return; }
   document.getElementById("err").textContent = (await r.json().catch(() => ({}))).detail || "Sign-in failed";
 });
 </script>

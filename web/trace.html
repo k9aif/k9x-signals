@@ -8,13 +8,13 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="/">K9X <span>Signals</span></a>
+  <a class="brand" href="/app">K9X <span>Signals</span></a>
   <div class="spacer"></div>
   <span class="who" id="who"></span>
   <button class="btn plain" onclick="K9.signOut()">Sign out</button>
 </header>
 <main>
-  <p class="lede"><a id="back" href="/">← Overview</a></p>
+  <p class="lede"><a id="back" href="/app">← Overview</a></p>
   <h1 id="title">Request</h1>
   <p class="lede" id="lede"></p>
   <div id="content"></div>
@@ -28,7 +28,7 @@ const traceId = decodeURIComponent(location.pathname.split("/").pop());
 const qs = new URLSearchParams(location.search);
 const GOV = new Set(["ShieldChain", "ZeroTrust", "ToolCallScreen", "ToolResultScreen", "GuardianSkipped", "EventGate", "OnBehalfOf", "ModelIntegrity"]);
 
-if (qs.get("app")) $("back").href = `/?app=${encodeURIComponent(qs.get("app"))}&hours=${qs.get("hours") || 24}`;
+if (qs.get("app")) $("back").href = `/app?app=${encodeURIComponent(qs.get("app"))}&hours=${qs.get("hours") || 24}`;
 
 // Lifecycle start/end pairs become spans (matched by level and name, innermost first); other events are
 // marks inside the span that was open when they happened.

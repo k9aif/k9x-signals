@@ -7,7 +7,7 @@ Read-only: Signals shows what applications built on K9-AIF did; it never acts on
 /api/health, the sign-in page and its assets needs a login from .env (the admin, or the optional
 read-only viewer; both see the same views in this release).
 
-    GET /api/apps                       applications with events
+    GET /api/apps?hours=                applications with events (with hours: requests by status)
     GET /api/overview?app=&hours=24     counts for one application over a period
     GET /api/traces?app=&hours=&status= recent requests, newest first
     GET /api/trace/{trace_id}           every event of one request, in order
@@ -117,6 +117,12 @@ def health():
             "ingest": ingest().status()}
 
 
+@app.get("/api/public")
+def public():
+    """What the public landing page shows: the demo login (read-only viewer), when it is made public."""
+    return {"demo": settings.demo_login(), "version": settings.version()}
+
+
 # ── read ──────────────────────────────────────────────────────────────────────
 @app.get("/api/me")
 def me(user: str = Depends(login)):
@@ -124,8 +130,12 @@ def me(user: str = Depends(login)):
 
 
 @app.get("/api/apps")
-def apps(user: str = Depends(login)):
-    return {"apps": store().apps()}
+def apps(hours: Optional[float] = None, user: str = Depends(login)):
+    """Applications with events; with ``hours``, each one's requests in that period by status."""
+    if hours is None:
+        return {"apps": store().apps()}
+    since, until = window(_hours(hours))
+    return {"apps": store().apps(since, until)}
 
 
 @app.get("/api/overview")
@@ -188,8 +198,14 @@ def _page(name: str, user: Optional[str]):
 
 
 @app.get("/")
-def index(user: Optional[str] = Depends(current_user)):
-    return _page("index.html", user)
+def landing():
+    """The public landing page: what Signals is, how it works, the demo login."""
+    return FileResponse(WEB / "landing.html", headers=NO_STORE)
+
+
+@app.get("/app")
+def overview_page(user: Optional[str] = Depends(current_user)):
+    return _page("app.html", user)
 
 
 @app.get("/trace/{trace_id}")
@@ -200,12 +216,12 @@ def trace_page(trace_id: str, user: Optional[str] = Depends(current_user)):
 @app.get("/login")
 def login_page(user: Optional[str] = Depends(current_user)):
     if user:
-        return RedirectResponse("/", status_code=303, headers=NO_STORE)
+        return RedirectResponse("/app", status_code=303, headers=NO_STORE)
     return FileResponse(WEB / "login.html", headers=NO_STORE)
 
 
 @app.get("/assets/{name}")
 def asset(name: str):
-    if name not in ("app.css", "app.js"):
+    if name not in ("app.css", "app.js", "landing.css", "hero.jpg"):
         raise HTTPException(404)
     return FileResponse(WEB / name, headers={"Cache-Control": "no-cache"})

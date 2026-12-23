@@ -236,8 +236,21 @@ def test_sign_in_is_required_except_health():
     assert c.get("/api/health").json()["ok"] is True
     for url in ("/api/apps", "/api/overview?app=x", "/api/traces?app=x", "/api/trace/t"):
         assert c.get(url).status_code == 401
-    assert c.get("/", follow_redirects=False).status_code == 303
+    assert c.get("/", follow_redirects=False).status_code == 200                # the public landing page
+    for page in ("/app", "/trace/t"):
+        assert c.get(page, follow_redirects=False).status_code == 303
     assert c.post("/api/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+
+
+def test_the_landing_shows_the_demo_login_only_when_public_and_never_the_admins(monkeypatch):
+    c = TestClient(api.app)
+    assert c.get("/api/public").json()["demo"] is None                         # off unless made public
+    monkeypatch.setenv("SIGNALS_DEMO_PUBLIC", "on")
+    body = c.get("/api/public").json()
+    assert body["demo"] == {"user": "viewer", "password": "test-viewer"}
+    assert "test-admin" not in json.dumps(body)
+    assert c.post("/api/login", json={"username": "viewer", "password": "test-viewer"}).status_code == 200
+    assert c.get("/api/me").json()["role"] == "viewer"
 
 
 def test_viewer_reads_and_scripts_use_basic_with_the_header():

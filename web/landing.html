@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K9X Signals: what your agents did</title>
+<meta name="description" content="K9X Signals records every request of an application built on K9-AIF, Router to Agent: model calls, governance decisions and hand-offs to people. One config block, no code, never the content.">
+<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/landing.css">
+</head>
+<body class="landing">
+<header class="top">
+  <a class="brand" href="/">K9X <span>Signals</span></a>
+  <nav>
+    <a href="#shows">What it shows</a>
+    <a href="#how">How it works</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#scope">Scope</a>
+  </nav>
+  <a class="btn small" href="/login">Sign in</a>
+</header>
+
+<section class="hero">
+  <div class="hero-in">
+    <h1>See what your agents did.</h1>
+    <p class="lede">K9X Signals records every request of an application built on K9-AIF, from the Router to each agent:
+      the model calls, what governance blocked, and when a person was asked. One config block, no code, and never
+      the content.</p>
+    <div class="cta">
+      <button class="btn" id="demo" hidden>Try the demo →</button>
+      <a class="btn ghost" href="/login">Sign in</a>
+    </div>
+    <p class="demo-note" id="demo-note" hidden></p>
+  </div>
+</section>
+
+<main class="land">
+  <section id="shows">
+    <h2>What it shows</h2>
+    <table>
+      <thead><tr><th>View</th><th>What you see</th></tr></thead>
+      <tbody>
+        <tr><td><b>Applications</b></td><td>Every application sending signals, with its requests in the period and how many failed, were
+          blocked by governance, or went to a person.</td></tr>
+        <tr><td><b>Overview</b></td><td>Requests by outcome. Model calls by model, with p50 and p95 latency. Shield blocks by check.
+          Requests sent to people: sent, decided, still waiting, and the median wait. Failures, each counted once where
+          it began. Each agent's runs, failures and mean duration.</td></tr>
+        <tr><td><b>One request</b></td><td>Its path as a timeline: Router, Orchestrator, Squad and each Agent, with every model call,
+          governance check and hand-off to a person in place, and how each step ended.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><b>Turn it on in the application's config.</b> k9-aif 1.40.0 or later; no code.
+        <pre><code>signals:
+  enabled: true
+  app: docling_granite
+  sink: kafka          # topic k9x.signals.docling_granite</code></pre></li>
+      <li><b>The framework records as it runs.</b> Its Router, Orchestrators, Squads and Agents emit trace events. A sink
+        queues them off the request path, so a request never waits, and sends them to Kafka. Documents, prompts,
+        answers and any message that could quote them are removed before an event leaves the process.</li>
+      <li><b>Signals stores and counts.</b> It reads every <code>k9x.signals.*</code> topic into PostgreSQL, keeps an event
+        delivered twice only once, and gives each request the outcome of its worst step: failed, blocked, went to a
+        person, or completed.</li>
+      <li><b>You read it here.</b> Read-only: Signals never acts on an application.</li>
+    </ol>
+  </section>
+
+  <section id="architecture">
+    <h2>Architecture</h2>
+    <figure class="arch">
+      <svg viewBox="0 0 960 250" role="img" aria-labelledby="arch-t">
+        <title id="arch-t">An application built on K9-AIF sends its trace events through a signal sink to Kafka; K9X Signals reads them into PostgreSQL and shows them.</title>
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f55a4"/></marker></defs>
+        <rect x="10" y="20" width="270" height="200" rx="10" fill="#fff" stroke="#cfd9ea" stroke-width="1.5"/>
+        <text x="28" y="48" class="t">Application built on K9-AIF</text>
+        <text x="28" y="80" class="s">Router → Orchestrator → Squad → Agent</text>
+        <text x="28" y="104" class="s">trace events: Lifecycle, LLMCall,</text>
+        <text x="28" y="122" class="s">ShieldChain, HIL, ...</text>
+        <rect x="28" y="146" width="234" height="54" rx="7" fill="#f3f6fa" stroke="#2f55a4" stroke-width="1.2"/>
+        <text x="42" y="168" class="t2">BaseSignalSink</text>
+        <text x="42" y="187" class="s">queue · content removed</text>
+        <path d="M290,173 L362,173" stroke="#2f55a4" stroke-width="1.6" marker-end="url(#ah)" fill="none"/>
+        <rect x="370" y="146" width="210" height="54" rx="27" fill="#e3edfb" stroke="#8fb0e3" stroke-width="1.2"/>
+        <text x="475" y="168" class="t2" text-anchor="middle">Kafka</text>
+        <text x="475" y="187" class="s" text-anchor="middle">k9x.signals.&lt;app&gt;</text>
+        <path d="M588,173 L662,173" stroke="#2f55a4" stroke-width="1.6" marker-end="url(#ah)" fill="none"/>
+        <rect x="670" y="20" width="280" height="200" rx="10" fill="#fff" stroke="#cfd9ea" stroke-width="1.5"/>
+        <text x="688" y="48" class="t">K9X Signals</text>
+        <text x="688" y="80" class="s">ingest: each event stored once</text>
+        <text x="688" y="104" class="s">PostgreSQL, 30 days by default</text>
+        <rect x="688" y="146" width="244" height="54" rx="7" fill="#f3f6fa" stroke="#2f55a4" stroke-width="1.2"/>
+        <text x="702" y="168" class="t2">Applications · Overview</text>
+        <text x="702" y="187" class="s">one request as a timeline</text>
+        <text x="475" y="234" class="s" text-anchor="middle">or sink: otel, to the OpenTelemetry tools you already run</text>
+      </svg>
+    </figure>
+  </section>
+
+  <section id="ecosystem" class="eco">
+    <h2>Part of the K9X Ecosystem</h2>
+    <p>Signals reads what the K9-AIF framework records about its own structure: routers, orchestrators, squads, agents,
+      k9x Shield and Granite Guardian, Zero Trust, and people in the loop. K9X Dashboard answers "is it up?";
+      Signals answers "what did the agents do?". <a href="https://k9x.ai">k9x.ai</a></p>
+  </section>
+
+  <section id="scope">
+    <h2>Scope</h2>
+    <table>
+      <thead><tr><th>Kept</th><th>Never kept</th><th>Not yet</th></tr></thead>
+      <tbody><tr>
+        <td>Who ran, in what order, for how long; each model call's model and latency; each governance decision and the
+          check that made it; each request sent to a person, the decision, who made it and how long it took.</td>
+        <td>Documents, prompts, answers, reviewers' comments, and error or check messages, which can quote the
+          request.</td>
+        <td>Token counts (the framework does not report them yet). A live view of events, governance and HIL funnel
+          views, and single sign-on.</td>
+      </tr></tbody>
+    </table>
+  </section>
+</main>
+
+<footer class="land-foot"><span id="ver">K9X Signals</span> · part of the <a href="https://k9x.ai">K9X Ecosystem</a></footer>
+
+<script>
+"use strict";
+(async () => {
+  const r = await fetch("/api/public").then(x => x.json()).catch(() => ({}));
+  if (r.version) document.getElementById("ver").textContent = `K9X Signals ${r.version}`;
+  if (!r.demo) return;
+  const btn = document.getElementById("demo"), note = document.getElementById("demo-note");
+  note.textContent = `Demo login: ${r.demo.user} / ${r.demo.password}. An open public demonstration, read-only, with the requests of the Docling + Granite example.`;
+  btn.hidden = note.hidden = false;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: r.demo.user, password: r.demo.password }) });
+    if (res.ok) { location.href = "/app"; return; }
+    btn.disabled = false;
+    note.textContent = (await res.json().catch(() => ({}))).detail || "The demo sign-in failed.";
+  };
+})();
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 
 from dotenv import load_dotenv
 
@@ -40,6 +40,15 @@ def credentials() -> Dict[str, str]:
 def viewer_credentials() -> Dict[str, str]:
     """Optional read-only login (SIGNALS_VIEWER_PASSWORD set = enabled)."""
     return {"user": env("SIGNALS_VIEWER_USER", "viewer"), "password": env("SIGNALS_VIEWER_PASSWORD")}
+
+
+def demo_login() -> Optional[Dict[str, str]]:
+    """The read-only login shown on the public landing page, when SIGNALS_DEMO_PUBLIC is on and the viewer
+    login is set. Never the admin login."""
+    viewer = viewer_credentials()
+    if env("SIGNALS_DEMO_PUBLIC", "off").lower() in ("on", "true", "1", "yes") and viewer["password"]:
+        return {"user": viewer["user"], "password": viewer["password"]}
+    return None
 
 
 def accounts() -> Dict[str, Dict[str, str]]:

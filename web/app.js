@@ -49,5 +49,5 @@ const K9 = {
       h.ingest ? (h.ingest.running ? "running" : (h.ingest.enabled ? "not connected" : "off")) : "?"}${
       h.ingest && h.ingest.error ? ` (${h.ingest.error})` : ""}`;
   },
-  async signOut() { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; },
+  async signOut() { await fetch("/api/logout", { method: "POST" }); location.href = "/"; },
 };

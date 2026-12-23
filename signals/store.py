@@ -116,8 +116,9 @@ class EventStore(ABC):
         """Store one event. False when it was already stored (a redelivery). Raises InvalidEvent."""
 
     @abstractmethod
-    def apps(self) -> List[Dict[str, Any]]:
-        """Every application with events: name, event count, first and last event time."""
+    def apps(self, since: Optional[datetime] = None, until: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        """Every application with events: name, event count, first and last event time. With a period,
+        also its requests in that period by status (``requests``: total, failure, blocked, hil, ok)."""
 
     @abstractmethod
     def overview(self, app: str, since: datetime, until: datetime) -> Dict[str, Any]:
@@ -193,12 +194,26 @@ class SqlEventStore(EventStore):
             return conn.execute(delete(self.events).where(self.events.c.ts < before)).rowcount or 0
 
     # ── read ───────────────────────────────────────────────────────────────
-    def apps(self) -> List[Dict[str, Any]]:
+    def apps(self, since: Optional[datetime] = None, until: Optional[datetime] = None) -> List[Dict[str, Any]]:
         e = self.events
         q = select(e.c.app, func.count().label("events"), func.min(e.c.ts), func.max(e.c.ts)) \
             .group_by(e.c.app).order_by(e.c.app)
         with self.engine.connect() as conn:
-            return [{"app": a, "events": n, "first": _iso(f), "last": _iso(l)} for a, n, f, l in conn.execute(q)]
+            out = [{"app": a, "events": n, "first": _iso(f), "last": _iso(l)} for a, n, f, l in conn.execute(q)]
+            if since is not None and until is not None:
+                for row in out:
+                    row["requests"] = self._requests(conn, self._window(row["app"], since, until))
+        return out
+
+    def _requests(self, conn, w) -> Dict[str, int]:
+        """Requests in a window by their worst outcome."""
+        e = self.events
+        trace_ids = [t for (t,) in conn.execute(
+            select(e.c.trace_id).where(w & (e.c.type == "Lifecycle") & e.c.trace_id.is_not(None)).distinct())]
+        by_status = {s: 0 for s in STATUS_ORDER}
+        for s in self._statuses(conn, trace_ids).values():
+            by_status[s] += 1
+        return {"total": len(trace_ids), **by_status}
 
     def _window(self, app, since, until):
         e = self.events

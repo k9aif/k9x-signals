@@ -1,0 +1,50 @@
+/* K9X Signals landing page: the hero carries the image; everything below stays in the light k9x.ai palette. */
+header.top { display: flex; align-items: center; gap: 22px; padding: 12px 28px; border-bottom: 1px solid var(--line); background: #fff; }
+header.top .brand { font-weight: 700; letter-spacing: -0.02em; font-size: 18px; color: var(--ink); border: 0; }
+header.top .brand span { color: var(--blue); }
+header.top nav { display: flex; gap: 18px; flex: 1; flex-wrap: wrap; }
+header.top nav a { color: var(--ink); font-size: 14px; }
+.btn.small { padding: 6px 14px; font-size: 14px; }
+a.btn { display: inline-block; border-bottom: 0; }
+a.btn:hover { border-bottom: 0; }
+
+.hero { background: #050a1f url("/assets/hero.jpg") center 65% / cover no-repeat; color: #fff; }
+.hero-in { max-width: 1180px; margin: 0 auto; padding: 96px 28px 150px; }
+.hero h1 { font-size: 54px; font-weight: 650; letter-spacing: -0.035em; line-height: 1.05; margin: 0 0 18px; max-width: 14ch; }
+.hero .lede { color: #d5def0; font-size: 18px; max-width: 60ch; margin: 0 0 28px; }
+.hero .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.hero .btn { font-size: 16px; padding: 10px 20px; }
+.hero .btn.ghost { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .55); }
+.hero .btn.ghost:hover { border-color: #fff; }
+.hero .demo-note { color: #b9c6e2; font-size: 14px; margin: 16px 0 0; }
+
+main.land { max-width: 1180px; margin: 0 auto; padding: 10px 28px 60px; }
+main.land h2 { font-size: 28px; margin-top: 48px; padding-top: 26px; }
+main.land section:first-child h2 { border-top: 0; }
+main.land table td { vertical-align: top; line-height: 1.55; }
+main.land table td:first-child { white-space: nowrap; }
+#scope table td:first-child { white-space: normal; }
+
+ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+ol.steps li { counter-increment: s; position: relative; padding: 14px 0 14px 54px; border-bottom: 1px solid var(--line); }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 12px; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--band); border: 1px solid var(--line); color: var(--blue); font-weight: 650; display: grid; place-items: center; }
+ol.steps pre { background: var(--band); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin: 10px 0 0;
+  font: 13px/1.5 var(--mono); color: var(--blue); overflow: auto; max-width: 560px; }
+code { font-family: var(--mono); font-size: 0.9em; }
+
+figure.arch { margin: 6px 0 0; }
+figure.arch svg { width: 100%; height: auto; max-width: 960px; }
+figure.arch .t { font: 650 16px Inter, system-ui, sans-serif; fill: var(--ink); }
+figure.arch .t2 { font: 600 14px Inter, system-ui, sans-serif; fill: var(--blue); }
+figure.arch .s { font: 13px Inter, system-ui, sans-serif; fill: var(--muted); }
+
+.eco p { max-width: 80ch; }
+footer.land-foot { border-top: 1px solid var(--line); padding: 18px 28px; color: var(--muted); font-size: 13px; text-align: center; }
+
+@media (max-width: 760px) {
+  header.top nav { display: none; }
+  .hero-in { padding: 64px 22px 100px; }
+  .hero h1 { font-size: 38px; }
+  main.land table td:first-child { white-space: normal; }
+}

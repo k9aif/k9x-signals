@@ -36,6 +36,12 @@ trial).
   updater. Until k9-aif 1.40.0 is on PyPI, the container build cannot install it.
 - **Access:** signals.k9x.ai (port 8017 behind the Cloudflare tunnel), with the app's own sign-in: set `SIGNALS_PASSWORD` and `SIGNALS_SESSION_SECRET` before it starts, since traces name internal agents. With no password the pages are off and only `/api/health` answers. Keycloak sign-in is planned.
 
+## Pages
+
+`/` is the public landing page (what Signals shows, how it works, the demo login when made public). `/app`, after
+sign-in: a pane with every application on the left, its Overview on the right. `/trace/<id>`: one request as a
+timeline.
+
 ## Run
 
 ```bash
@@ -54,7 +60,8 @@ Tests: `pip install -r requirements-dev.txt && pytest tests -q`.
 | Path | What |
 |---|---|
 | `GET /api/health` | Public: version, build, k9-aif version, ingest status |
-| `GET /api/apps` | Applications seen |
+| `GET /api/public` | Public: the demo login when `SIGNALS_DEMO_PUBLIC=on` (the read-only viewer, never the admin) |
+| `GET /api/apps?hours=` | Applications seen; with `hours`, each one's requests in that period by outcome |
 | `GET /api/overview?app=&hours=` | The Overview figures for one app over a period (`app` required) |
 | `GET /api/traces?app=&hours=&status=&limit=` | Recent requests of one app with their outcome |
 | `GET /api/trace/{trace_id}` | Every event of one request, in order |

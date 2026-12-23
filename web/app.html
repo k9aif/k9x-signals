@@ -8,13 +8,12 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="/">K9X <span>Signals</span></a>
+  <a class="brand" href="/app">K9X <span>Signals</span></a>
   <div class="spacer"></div>
   <span class="who" id="who"></span>
   <button class="btn plain" onclick="K9.signOut()">Sign out</button>
 </header>
 <nav class="bar">
-  <label>Application <select id="app"></select></label>
   <label>Period
     <select id="hours">
       <option value="1">last hour</option><option value="24" selected>last 24 hours</option>
@@ -22,43 +21,78 @@
     </select>
   </label>
 </nav>
-<main>
-  <h1 id="title">Overview</h1>
-  <p class="lede" id="lede">What the application's routers, orchestrators, squads and agents did.</p>
-  <div id="content"></div>
-</main>
+<div class="layout">
+  <aside class="apps" aria-label="Applications">
+    <h3>Applications</h3>
+    <ul id="apps"></ul>
+  </aside>
+  <main>
+    <h1 id="title">Overview</h1>
+    <p class="lede" id="lede">What the application's routers, orchestrators, squads and agents did.</p>
+    <div id="content"></div>
+  </main>
+</div>
 <footer id="footer"></footer>
 <script src="/assets/app.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-let traceFilter = null;
+let traceFilter = null, current = null;
+
+function ago(iso) {
+  if (!iso) return "–";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return "just now";
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+// The left pane: every application seen, its requests in the period and how many did not complete.
+async function pane() {
+  const { apps } = await K9.get(`/api/apps?hours=${$("hours").value}`);
+  const ul = $("apps");
+  ul.replaceChildren();
+  for (const a of apps) {
+    const r = a.requests || { total: 0, ok: 0 };
+    const parts = [`${K9.num(r.total)} requests`];
+    if (r.failure) parts.push(K9.el("span", { class: "status failure" }, `${K9.num(r.failure)} failed`));
+    if (r.blocked) parts.push(K9.el("span", { class: "status blocked" }, `${K9.num(r.blocked)} blocked`));
+    if (r.hil) parts.push(K9.el("span", { class: "status hil" }, `${K9.num(r.hil)} to a person`));
+    const meta = K9.el("span", { class: "meta" });
+    parts.forEach((p, i) => { if (i) meta.append(" · "); meta.append(p); });
+    ul.append(K9.el("li", {},
+      K9.el("button", { class: a.app === current ? "on" : "", title: `last event ${K9.when(a.last)}`,
+                        on: { click: () => { current = a.app; traceFilter = null; pane(); load(); } } },
+        K9.el("b", {}, a.app), meta, K9.el("span", { class: "last" }, `last event ${ago(a.last)}`))));
+  }
+  return apps;
+}
 
 async function init() {
   await K9.header();
-  const { apps } = await K9.get("/api/apps");
-  const sel = $("app");
+  if (params.get("hours")) $("hours").value = params.get("hours");
+  const apps = await pane();
   if (!apps.length) {
+    $("apps").append(K9.el("li", { class: "none" }, "None yet."));
     $("content").append(K9.el("div", { class: "empty" },
       "No events yet. Turn on Signals in an application built on K9-AIF (k9-aif 1.40 or later): ",
       K9.el("code", {}, "signals: {enabled: true, app: <name>, sink: kafka}"),
       " in its config.yaml, then run a request."));
-    sel.disabled = true;
     return;
   }
-  for (const a of apps) sel.append(K9.el("option", { value: a.app }, a.app));
-  sel.value = params.get("app") && apps.some(a => a.app === params.get("app")) ? params.get("app") : apps[0].app;
-  if (params.get("hours")) $("hours").value = params.get("hours");
-  sel.onchange = $("hours").onchange = () => { traceFilter = null; load(); };
+  current = apps.some(a => a.app === params.get("app")) ? params.get("app") : apps[0].app;
+  $("hours").onchange = () => { traceFilter = null; pane(); load(); };
+  pane();
   load();
 }
 
 function figure(value, label) { return K9.el("div", {}, K9.el("b", {}, value), K9.el("span", {}, label)); }
 
 async function load() {
-  const app = $("app").value, hours = $("hours").value;
-  history.replaceState(null, "", `/?app=${encodeURIComponent(app)}&hours=${hours}`);
+  const app = current, hours = $("hours").value;
+  history.replaceState(null, "", `/app?app=${encodeURIComponent(app)}&hours=${hours}`);
   $("title").textContent = app;
   const ov = await K9.get(`/api/overview?app=${encodeURIComponent(app)}&hours=${hours}`);
   const c = $("content");
