@@ -27,7 +27,7 @@
 const $ = id => document.getElementById(id);
 const traceId = decodeURIComponent(location.pathname.split("/").pop());
 const qs = new URLSearchParams(location.search);
-const GOV = new Set(["ShieldChain", "ZeroTrust", "ToolCallScreen", "ToolResultScreen", "GuardianSkipped", "EventGate", "OnBehalfOf", "ModelIntegrity"]);
+const GOV = new Set(["ShieldChain", "ZeroTrust", "ToolCallScreen", "ToolResultScreen", "GuardianSkipped", "EventGate", "ImageRead", "OnBehalfOf", "ModelIntegrity"]);
 
 if (qs.get("app") || qs.get("project")) $("back").href = `/app?${qs.toString()}`;   // back to the same app or project
 
@@ -70,7 +70,14 @@ function markTitle(e) {
   }
   if (e.type === "HIL") return `HIL ${e.phase}: ${e.queue || ""} ${e.decision || ""}`.trim();
   if (e.type === "ShieldChain") return `Shield ${e.gate}: ${e.blocked_by ? "blocked by " + e.blocked_by : "passed"}`;
+  if (e.type === "ImageRead") return `picture ${e.status === "unavailable" ? "could not be read" : `read: ${K9.num(e.chars)} characters`}`;
   return e.type;
+}
+
+// A step ended by a block or a wait for a person did not fail: say what happened, not "error".
+function eventName(e) {
+  if (e.type !== "Lifecycle") return e.type;
+  return `${e.level} ${e.phase === "error" ? { blocked: "blocked", hil: "waits for a person" }[e.kind] || "failed" : e.phase}`;
 }
 
 async function init() {
@@ -137,9 +144,9 @@ async function init() {
 
   c.append(K9.el("h2", {}, "Events"));
   const detail = K9.el("div");
-  c.append(K9.table([{ label: "#", num: 1 }, { label: "Time" }, { label: "Event" }, { label: "Detail" }],
+  c.append(K9.table([{ label: "#", num: 1 }, { label: `Time (${K9.zone(events[0].ts)})` }, { label: "Event" }, { label: "Detail" }],
     events.map((e, i) => ({
-      cells: [String(i + 1), new Date(e.ts).toISOString().slice(11, 23), e.type === "Lifecycle" ? `${e.level} ${e.phase}` : e.type,
+      cells: [String(i + 1), K9.clock(e.ts), eventName(e),
               e.type === "Lifecycle" ? e.name || "" : markTitle(e)],
       onclick: () => { detail.replaceChildren(K9.el("pre", { class: "json" }, JSON.stringify(e, null, 2))); detail.scrollIntoView({ behavior: "smooth" }); },
     }))), detail);

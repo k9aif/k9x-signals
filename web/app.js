@@ -36,7 +36,13 @@ const K9 = {
     if (!reported) return calls ? "not reported" : "–";
     return reported < calls ? `${K9.num(n)} (${reported} of ${calls} calls)` : K9.num(n);
   },
-  when(iso) { return iso ? new Date(iso).toLocaleString() : "–"; },
+  // The viewer's own time zone, always named (EST, EDT, GMT+5:30 ...).
+  when(iso) { return iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "long" }) : "–"; },
+  clock(iso) { return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 }); },
+  zone(iso) {
+    const part = new Intl.DateTimeFormat([], { timeZoneName: "short" }).formatToParts(new Date(iso)).find(p => p.type === "timeZoneName");
+    return part ? part.value : "";
+  },
   statusLabel: { ok: "completed", failure: "failed", blocked: "blocked", hil: "went to a person" },
   status(s) { return K9.el("span", { class: `status ${s}` }, K9.statusLabel[s] || s); },
   table(head, rows, opts = {}) {

@@ -23,6 +23,9 @@ trial).
 
 ## Release status
 
+1.2.1: every time names its zone (your own), and a request's events say "blocked" or "waits for a person" where they
+said "error".
+
 1.2.0 adds projects and environments. Signals discovers them from the events: each application declares its
 `project`, `team` and `env` in its own `signals:` block (k9-aif 1.42.0 stamps them on every event), and there is
 nothing to enter in Signals. The pane groups applications by project; a project opens one Overview for all its

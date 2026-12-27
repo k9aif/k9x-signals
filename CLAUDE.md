@@ -38,7 +38,9 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 - Projects, teams and environments are discovered from the events (labels the application declares in its
   `signals:` block, k9-aif 1.42.0); never an admin list. Topics are per application, so an application name is
   unique organization-wide.
-- Times are UTC in the store; the pages show local time.
+- Times are UTC in the store; the pages show the viewer's local time and name the zone (EST), through `K9.when`,
+  `K9.clock` and `K9.zone` only.
+- A step that passed on a block or a wait for a person is shown as that, never as "error" (`eventName`).
 - k9x.ai palette, all light, tables over cards. The one exception is the landing hero, which carries Ravi's image (made with Grok); nothing below it is dark.
 
 ## Tests
