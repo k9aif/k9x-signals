@@ -75,6 +75,12 @@ const K9 = {
     return String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
       .split(" ").map(w => /^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase()).join(" ");
   },
+  isGuardian(e) { return e.type === "LLMCall" && e.router === "GuardianGovernance"; },
+  // What a Guardian call looked for: "guardian_pre:process_manipulation" -> "process manipulation".
+  guardianCheck(e) {
+    const [phase, risk] = String(e.task_type || "").split(":");
+    return risk ? risk.replace(/_/g, " ") : phase === "guardian_post" ? "unsafe output" : "unsafe input";
+  },
   // Refusals with an exception class of their own.
   refusals: {
     ToolCallDenied: "A tool call was refused",
@@ -100,7 +106,12 @@ const K9 = {
     if (K9.refusals[s.errorType]) return K9.refusals[s.errorType];
     const e = last ? last.ev : {};
     if (e.type === "ShieldChain" && e.blocked_by) return `Stopped by Shield: ${K9.checkName(e.blocked_by)}`;
-    if (e.type === "LLMCall" && e.router === "GuardianGovernance") return "Stopped at the Guardian safety check";
+    if (K9.isGuardian(e)) {
+      const calls = s.marks.map(m => m.ev).filter(K9.isGuardian);
+      const refused = [...new Set(calls.filter(c => c.verdict === "UNSAFE").map(K9.guardianCheck))];
+      if (refused.length) return `Stopped by Guardian: ${refused.join(", ")}`;
+      return calls.some(c => c.verdict === "UNAVAILABLE") ? "Stopped: Guardian was not available to check it" : "Stopped at the Guardian safety check";
+    }
     if (e.type === "ImageRead" && e.status === "unavailable") return "Stopped: the picture could not be read, so it could not be checked";
     return "Stopped by governance";
   },
@@ -114,8 +125,24 @@ const K9 = {
       const tr = K9.el("tr", r.onclick ? { class: "click", on: { click: r.onclick } } : {});
       r.cells.forEach((c, i) => tr.append(K9.el("td", { class: [head[i].num ? "num" : "", head[i].mono ? "mono" : ""].join(" ") }, c)));
       t.append(tr);
+      if (r.expand) K9.expandable(tr, r.expand, head.length);
     }
     return t;
+  },
+  // A click (or Enter, or Space) opens the row's detail directly under it; again closes it.
+  expandable(tr, content, columns) {
+    let detail = null;
+    const toggle = () => {
+      if (detail) { detail.remove(); detail = null; }
+      else { detail = K9.el("tr", { class: "detail" }, K9.el("td", { colspan: columns }, content())); tr.after(detail); }
+      tr.classList.toggle("open", !!detail);
+      tr.setAttribute("aria-expanded", String(!!detail));
+    };
+    tr.classList.add("click", "expand");
+    tr.tabIndex = 0;
+    tr.setAttribute("aria-expanded", "false");
+    tr.addEventListener("click", toggle);
+    tr.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); } });
   },
   async header() {
     const me = await K9.get("/api/me");

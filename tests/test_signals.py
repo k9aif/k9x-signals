@@ -365,7 +365,12 @@ def test_applications_are_discovered_with_their_project_and_environments():
 @pytest.mark.skipif(not shutil.which("node"), reason="runs the page's own script in Node")
 @pytest.mark.parametrize("kind, error_type, mark, reason", [
     ("blocked", "PermissionError", {"type": "ShieldChain", "blocked_by": "PIIRequestCheck"}, "Stopped by Shield: PII request check"),
-    ("blocked", "PermissionError", {"type": "LLMCall", "router": "GuardianGovernance"}, "Stopped at the Guardian safety check"),
+    ("blocked", "PermissionError", {"type": "LLMCall", "router": "GuardianGovernance", "verdict": "UNSAFE",
+                                    "task_type": "guardian_pre:process_manipulation"}, "Stopped by Guardian: process manipulation"),
+    ("blocked", "PermissionError", {"type": "LLMCall", "router": "GuardianGovernance", "verdict": "UNSAFE", "task_type": "guardian_pre"},
+     "Stopped by Guardian: unsafe input"),
+    ("blocked", "PermissionError", {"type": "LLMCall", "router": "GuardianGovernance", "verdict": "UNAVAILABLE"},
+     "Stopped: Guardian was not available to check it"),
     ("blocked", "PermissionError", {"type": "ImageRead", "status": "unavailable"},
      "Stopped: the picture could not be read, so it could not be checked"),
     ("blocked", "PermissionError", {"type": "ShieldChain", "blocked_by": None}, "Stopped by governance"),

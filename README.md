@@ -23,8 +23,10 @@ trial).
 
 ## Release status
 
-1.2.2: a stopped request says why in plain words ("Stopped by Shield: prompt injection check", "Stopped at the
-Guardian safety check") where it showed `PermissionError`, and the steps above it name the step that stopped.
+1.2.3: an event's full record opens directly under it, and each Guardian check shows what it looked for and its verdict.
+
+1.2.2: a stopped request says why in plain words ("Stopped by Shield: prompt injection check", "Stopped by
+Guardian: process manipulation") where it showed `PermissionError`, and the steps above it name the step that stopped.
 
 1.2.1: every time names its zone (your own), and a request's events say "blocked" or "waits for a person" where they
 said "error".

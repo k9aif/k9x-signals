@@ -33,6 +33,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.mono { font-family: var(--mono); font-size: 12.5px; }
 tr.click { cursor: pointer; }
 tr.click:hover td { background: #f7f9fc; }
+tr.expand td:first-child::before { content: "▸"; float: left; color: var(--blue); }
+tr.expand.open td:first-child::before { content: "▾"; }
+tr.expand.open td { background: var(--band); border-bottom-color: transparent; }
+tr.expand:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+tr.detail > td { background: var(--band); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
 .status { font-size: 12.5px; font-weight: 600; }
