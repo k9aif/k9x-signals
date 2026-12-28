@@ -68,9 +68,13 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--band); b
 footer { color: var(--muted); font-size: 12.5px; padding: 16px 28px; border-top: 1px solid var(--line); }
 
 /* Left pane: the applications */
-.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); align-items: start; }
+.layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); align-items: start; }
+.layout > main { overflow-x: auto; }   /* a wide table scrolls here, never the whole page */
 aside.apps { border-right: 1px solid var(--line); min-height: calc(100vh - 110px); padding: 18px 0; background: #fff; }
-aside.apps h3 { font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 8px; padding: 0 18px; }
+aside.apps h3 { font-size: 12.5px; font-weight: 600; margin: 0; }
+aside.apps .panehead, aside.apps li.app button { display: grid; grid-template-columns: minmax(0, 1fr) 56px 50px 48px; }
+aside.apps .panehead { align-items: end; padding: 0 16px 8px 18px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.25; color: var(--muted); }
+aside.apps .panehead span, aside.apps .n { text-align: right; }
 aside.apps ul { list-style: none; margin: 0; padding: 0; }
 aside.apps li.none { color: var(--muted); padding: 6px 18px; font-size: 14px; }
 aside.apps button { display: block; width: 100%; text-align: left; font: inherit; background: none; border: 0;
@@ -79,17 +83,18 @@ aside.apps button:hover { background: var(--band); }
 aside.apps button.on { background: var(--band); border-left-color: var(--blue); }
 aside.apps button.on b { color: var(--blue); }
 aside.apps b { display: block; font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; }
-aside.apps .meta, aside.apps .last { display: block; font-size: 12.5px; color: var(--muted); }
-aside.apps .meta .status { font-weight: 600; }
+aside.apps .n { font-size: 14px; line-height: 22px; font-variant-numeric: tabular-nums; }
+aside.apps .last { display: block; font-size: 12.5px; color: var(--muted); }
+aside.apps li.app .last { grid-column: 1 / -1; }
+aside.apps .last.failure { color: var(--failure); }
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   aside.apps { min-height: 0; border-right: 0; border-bottom: 1px solid var(--line); }
 }
-/* 1.2.0: applications grouped by the project they declared */
-aside.apps li.project { margin-top: 10px; }
+/* Applications under the project they declared: indented, on a thin line that ties them to it */
+aside.apps li.project { margin-top: 14px; }
 aside.apps li.project.none { color: var(--muted); font-size: 12.5px; padding: 6px 18px; }
-aside.apps li.inproject button { padding-left: 30px; }
-aside.apps li.sublabel { padding: 4px 18px 2px 30px; font-size: 12.5px; color: var(--muted); }
-aside.apps li.project + li.sublabel { margin-top: 2px; }
-aside.apps li.project span:first-child { display: block; font-size: 14.5px; }
-aside.apps li.project span:first-child b { display: inline; }
+aside.apps li.project button { padding-bottom: 5px; }
+aside.apps li.inproject { margin-left: 18px; border-left: 1px solid var(--line); }
+aside.apps li.app button { padding-right: 16px; }
+aside.apps button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }

@@ -23,6 +23,8 @@ trial).
 
 ## Release status
 
+1.2.4: the pane lines up each application's requests, blocked and to-a-person counts in columns under its project.
+
 1.2.3: an event's full record opens directly under it, and each Guardian check shows what it looked for and its verdict.
 
 1.2.2: a stopped request says why in plain words ("Stopped by Shield: prompt injection check", "Stopped by

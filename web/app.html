@@ -27,7 +27,7 @@
 </nav>
 <div class="layout">
   <aside class="apps" aria-label="Applications">
-    <h3 id="panehead">Applications</h3>
+    <div class="panehead"><h3 id="panehead">Applications</h3><span>Requests</span><span>Blocked</span><span>To a person</span></div>
     <ul id="apps"></ul>
   </aside>
   <main>
@@ -56,21 +56,17 @@ function ago(iso) {
   return `${Math.round(s / 86400)} days ago`;
 }
 
-function summary(r) {
-  const parts = [`${K9.num(r.total)} requests`];
-  if (r.failure) parts.push(K9.el("span", { class: "status failure" }, `${K9.num(r.failure)} failed`));
-  if (r.blocked) parts.push(K9.el("span", { class: "status blocked" }, `${K9.num(r.blocked)} blocked`));
-  if (r.hil) parts.push(K9.el("span", { class: "status hil" }, `${K9.num(r.hil)} to a person`));
-  const meta = K9.el("span", { class: "meta" });
-  parts.forEach((p, i) => { if (i) meta.append(" · "); meta.append(p); });
-  return meta;
+// One application's counts, one column each, under the pane's headings; a zero is a quiet dash.
+function counts(r) {
+  const cell = (n, status, words) => K9.el("span", { class: `n${status && n ? ` status ${status}` : ""}`, "aria-label": `${K9.num(n || 0)} ${words}` }, n ? K9.num(n) : "–");
+  return [cell(r.total, "", "requests"), cell(r.blocked, "blocked", "blocked"), cell(r.hil, "hil", "to a person")];
 }
 
 function pick(kind, name) { current = { kind, name }; traceFilter = null; pane(); load(); }
 function isOn(kind, name) { return current && current.kind === kind && current.name === name; }
 
-// The left pane: applications grouped by the project they declared, each with its requests in the period and
-// how many did not complete. A project opens the Overview of all its applications together.
+// The left pane: applications under the project they declared, each with its counts for the period. Only the
+// applications carry numbers. A project opens the Overview of all its applications together.
 async function pane() {
   const env = $("env").value;
   const { apps } = await K9.get(`/api/apps?hours=${$("hours").value}${env ? `&env=${encodeURIComponent(env)}` : ""}`);
@@ -90,24 +86,22 @@ async function pane() {
     const list = groups.get(key);
     if (projects) {
       if (key) {
-        const total = { total: 0, failure: 0, blocked: 0, hil: 0 };
-        for (const a of list) for (const k of Object.keys(total)) total[k] += (a.requests || {})[k] || 0;
         const teams = [...new Set(list.map(a => a.team).filter(Boolean))];
         ul.append(K9.el("li", { class: "project" },
           K9.el("button", { class: isOn("project", key) ? "on" : "", on: { click: () => pick("project", key) } },
-            K9.el("span", {}, "Project: ", K9.el("b", {}, key)),
-            teams.length ? K9.el("span", { class: "last" }, `team ${teams.join(", ")}`) : "", summary(total))));
+            K9.el("b", {}, key),
+            teams.length ? K9.el("span", { class: "last" }, `team ${teams.join(", ")}`) : "")));
       } else {
         ul.append(K9.el("li", { class: "project none" }, "No project declared"));
       }
-      ul.append(K9.el("li", { class: "sublabel" }, list.length === 1 ? "Application:" : `Applications (${list.length}):`));
     }
     for (const a of list) {
-      ul.append(K9.el("li", { class: projects ? "inproject" : "" },
-        K9.el("button", { class: isOn("app", a.app) ? "on" : "", title: `last event ${K9.when(a.last)}`,
+      ul.append(K9.el("li", { class: projects ? "app inproject" : "app" },
+        K9.el("button", { class: isOn("app", a.app) ? "on" : "", title: `${a.app}: last event ${K9.when(a.last)}`,
                           on: { click: () => pick("app", a.app) } },
-          K9.el("b", {}, a.app), summary(a.requests || { total: 0 }),
-          K9.el("span", { class: "last" }, `${a.envs.length ? a.envs.join(", ") + " · " : ""}last event ${ago(a.last)}`))));
+          K9.el("b", {}, ...a.app.split(/(?<=[_-])/).flatMap(w => [w, K9.el("wbr")])), ...counts(a.requests || {}),
+          (a.requests || {}).failure ? K9.el("span", { class: "last status failure" }, `${K9.num(a.requests.failure)} failed`) : "",
+          K9.el("span", { class: "last" }, `${a.envs.length ? a.envs.join(", ") + " · " : ""}${ago(a.last)}`))));
     }
   }
   return apps;
