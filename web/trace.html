@@ -46,6 +46,7 @@ function markTitle(e) {
   }
   if (e.type === "HIL") return `HIL ${e.phase}: ${e.queue || ""} ${e.decision || ""}`.trim();
   if (e.type === "ShieldChain") return `Shield ${e.gate}: ${e.blocked_by ? "blocked by the " + K9.checkName(e.blocked_by) : "passed"}`;
+  if (e.type === "ToolCall") return `tool ${e.tool || "?"} on ${e.connector || "?"}: ${e.ok === false ? "failed" + (e.error_type ? " (" + e.error_type + ")" : "") : "answered"}, ${e.latency_ms ?? "?"} ms`;
   if (e.type === "ImageRead") return `picture ${e.status === "unavailable" ? "could not be read" : `read: ${K9.num(e.chars)} characters`}`;
   return e.type;
 }
