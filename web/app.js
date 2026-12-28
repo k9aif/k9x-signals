@@ -43,6 +43,67 @@ const K9 = {
     const part = new Intl.DateTimeFormat([], { timeZoneName: "short" }).formatToParts(new Date(iso)).find(p => p.type === "timeZoneName");
     return part ? part.value : "";
   },
+  // Lifecycle start/end pairs become spans (matched by level and name, innermost first); other events are
+  // marks inside the span that was open when they happened.
+  spans(events) {
+    const t0 = Date.parse(events[0].ts), spans = [], open = [], marks = [];
+    for (const e of events) {
+      const at = Date.parse(e.ts) - t0;
+      if (e.type === "Lifecycle" && e.phase === "start") {
+        const s = { level: e.level, name: e.name, start: at, end: null, status: "ok", depth: open.length, parent: open[open.length - 1] || null, marks: [], ev: e };
+        spans.push(s); open.push(s);
+      } else if (e.type === "Lifecycle") {
+        for (let i = open.length - 1; i >= 0; i--) {
+          if (open[i].level === e.level && open[i].name === e.name) {
+            const s = open.splice(i, 1)[0];
+            s.end = e.duration_ms !== undefined ? s.start + e.duration_ms : at;
+            if (e.phase === "error") { s.status = e.kind || "failure"; s.errorType = e.error_type || ""; }
+            break;
+          }
+        }
+      } else {
+        const mark = { at, ev: e };
+        if (open.length) open[open.length - 1].marks.push(mark); else marks.push(mark);
+      }
+    }
+    const last = Math.max(1, ...events.map(e => Date.parse(e.ts) - t0), ...spans.map(s => s.end || 0));
+    for (const s of spans) if (s.end === null) { s.end = last; s.unfinished = true; }
+    return { spans, marks, total: last };
+  },
+  // "PromptInjectionCheck" -> "prompt injection check"; an acronym (PII) keeps its capitals.
+  checkName(name) {
+    return String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+      .split(" ").map(w => /^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase()).join(" ");
+  },
+  // Refusals with an exception class of their own.
+  refusals: {
+    ToolCallDenied: "A tool call was refused",
+    CredentialUnavailableError: "Stopped: no credential to act for this user",
+    ModelIntegrityError: "Stopped: the model is not the approved one",
+    NoEligibleModelError: "Stopped: no approved model for this request",
+  },
+  // Why a step did not complete, in plain words. A stop passes up through every level above it: only the step
+  // where it happened gives the reason, the others name that step. Block messages are not stored (they can quote
+  // the document), so the reason is what ran last; an exception's class name is shown for failures only.
+  howEnded(s, spans) {
+    const innerOf = p => spans.filter(c => c.parent === p && c.status === p.status).pop();
+    const inner = innerOf(s);
+    const last = s.marks.length ? s.marks[s.marks.length - 1] : null;
+    const ownBlock = last && last.ev.blocked_by && (!inner || last.at > inner.end);
+    if (inner && !ownBlock) {
+      let origin = inner;
+      for (let next = innerOf(origin); next; next = innerOf(origin)) origin = next;
+      return `${{ blocked: "Stopped", hil: "Waiting" }[s.status] || "Failed"} because of ${origin.level} ${origin.name}`;
+    }
+    if (s.status === "hil") return "A person must decide";
+    if (s.status !== "blocked") return s.errorType ? `Failed with an error (${s.errorType})` : "Failed with an error";
+    if (K9.refusals[s.errorType]) return K9.refusals[s.errorType];
+    const e = last ? last.ev : {};
+    if (e.type === "ShieldChain" && e.blocked_by) return `Stopped by Shield: ${K9.checkName(e.blocked_by)}`;
+    if (e.type === "LLMCall" && e.router === "GuardianGovernance") return "Stopped at the Guardian safety check";
+    if (e.type === "ImageRead" && e.status === "unavailable") return "Stopped: the picture could not be read, so it could not be checked";
+    return "Stopped by governance";
+  },
   statusLabel: { ok: "completed", failure: "failed", blocked: "blocked", hil: "went to a person" },
   status(s) { return K9.el("span", { class: `status ${s}` }, K9.statusLabel[s] || s); },
   table(head, rows, opts = {}) {

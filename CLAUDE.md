@@ -41,6 +41,8 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 - Times are UTC in the store; the pages show the viewer's local time and name the zone (EST), through `K9.when`,
   `K9.clock` and `K9.zone` only.
 - A step that passed on a block or a wait for a person is shown as that, never as "error" (`eventName`).
+- Pages say why a step stopped in plain words (`K9.howEnded`), never a bare exception class such as
+  `PermissionError`; the class stays in the event's JSON, and in brackets for a real failure.
 - k9x.ai palette, all light, tables over cards. The one exception is the landing hero, which carries Ravi's image (made with Grok); nothing below it is dark.
 
 ## Tests

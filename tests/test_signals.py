@@ -12,7 +12,10 @@ the count check of design section 6, in process.
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -357,3 +360,31 @@ def test_applications_are_discovered_with_their_project_and_environments():
     rows = c.get("/api/traces", params={"project": "documents", "hours": 1}).json()["traces"]
     assert {(r["app"], r["env"]) for r in rows} == {("intake", "prod"), ("intake", "dev"), ("classify", "prod")}
     assert c.get("/api/overview", params={"hours": 1}).status_code == 422
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="runs the page's own script in Node")
+@pytest.mark.parametrize("kind, error_type, mark, reason", [
+    ("blocked", "PermissionError", {"type": "ShieldChain", "blocked_by": "PIIRequestCheck"}, "Stopped by Shield: PII request check"),
+    ("blocked", "PermissionError", {"type": "LLMCall", "router": "GuardianGovernance"}, "Stopped at the Guardian safety check"),
+    ("blocked", "PermissionError", {"type": "ImageRead", "status": "unavailable"},
+     "Stopped: the picture could not be read, so it could not be checked"),
+    ("blocked", "PermissionError", {"type": "ShieldChain", "blocked_by": None}, "Stopped by governance"),
+    ("blocked", "ToolCallDenied", {"type": "ToolCallScreen"}, "A tool call was refused"),
+    ("hil", "RequiresHIL", {"type": "ShieldChain"}, "A person must decide"),
+    ("failure", "RuntimeError", {"type": "LLMCall"}, "Failed with an error (RuntimeError)"),
+])
+def test_a_stopped_step_says_why_in_plain_words(kind, error_type, mark, reason):
+    """The step where it happened gives the reason; the level above names that step, not a second cause."""
+    def life(level, phase, sec, **kw):
+        return {"type": "Lifecycle", "level": level, "name": level.title(), "phase": phase,
+                "ts": f"2026-01-01T00:00:0{sec}Z", **kw}
+    end = {"kind": kind, "error_type": error_type}
+    events = [life("router", "start", 0), life("squad", "start", 0), life("agent", "start", 1), {**mark, "ts": "2026-01-01T00:00:02Z"},
+              life("agent", "error", 3, **end), life("squad", "error", 3, **end), life("router", "error", 4, **end)]
+    script = (Path(__file__).parent.parent / "web" / "app.js").read_text() + (
+        f"\nconst {{ spans }} = K9.spans({json.dumps(events)});"
+        "console.log(JSON.stringify(spans.map(s => K9.howEnded(s, spans))));")
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    router, squad, agent = json.loads(out)
+    assert agent == reason
+    assert router == squad and router.endswith("because of agent Agent")

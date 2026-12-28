@@ -216,7 +216,7 @@ async function render() {
   right.append(K9.el("h2", {}, "Governance"),
     K9.el("p", { class: "lede" }, `${K9.num(g.agents_blocked)} agent runs blocked · ${K9.num(g.zero_trust_denies)} Zero Trust denials`),
     K9.table([{ label: "Shield check" }, { label: "Blocks", num: 1 }],
-      g.shield_blocks.map(s => ({ cells: [s.check, K9.num(s.blocks)] })), { empty: "No Shield blocks in this period." }));
+      g.shield_blocks.map(s => ({ cells: [K9.checkName(s.check), K9.num(s.blocks)] })), { empty: "No Shield blocks in this period." }));
 
   left.append(K9.el("h2", {}, "People (HIL)"),
     K9.el("p", { class: "lede" }, `${K9.num(h.raised)} sent for review · ${K9.num(h.decided)} decided · ${K9.num(h.pending)} waiting`),
