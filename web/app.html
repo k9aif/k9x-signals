@@ -210,7 +210,17 @@ async function render() {
   right.append(K9.el("h2", {}, "Governance"),
     K9.el("p", { class: "lede" }, `${K9.num(g.agents_blocked)} agent runs blocked · ${K9.num(g.zero_trust_denies)} Zero Trust denials`),
     K9.table([{ label: "Shield check" }, { label: "Blocks", num: 1 }],
-      g.shield_blocks.map(s => ({ cells: [K9.checkName(s.check), K9.num(s.blocks)] })), { empty: "No Shield blocks in this period." }));
+      g.shield_blocks.map(s => ({ cells: [K9.checkName(s.check), K9.num(s.blocks)] })), { empty: "No Shield blocks in this period." }),
+    K9.el("h2", {}, "What stopped requests"),
+    K9.table([{ label: "Stopped by" }, { label: "Outcome" }, { label: "Requests", num: 1 }],
+      (g.stopped || []).map(s => ({ cells: [K9.stopName(s.by, s.rule, s.kind), K9.status(s.kind), K9.num(s.requests)] })),
+      { empty: "Nothing named in this period (k9-aif 1.51 or later names what stopped a request)." }));
+
+  right.append(K9.el("h2", {}, "Rules decisions"), K9.table(
+    [{ label: "Agent" }, { label: "Decision" }, { label: "Rule" }, { label: "Count", num: 1 }],
+    (ov.rules_decisions || []).map(d => ({ cells: [d.agent, d.by === "person" ? `${d.decision} (by a person)` : d.decision,
+                                                   d.rule || "no rule matched", K9.num(d.count)] })),
+    { empty: "No rules decisions in this period (k9-aif 1.51 or later records them)." }));
 
   left.append(K9.el("h2", {}, "People (HIL)"),
     K9.el("p", { class: "lede" }, `${K9.num(h.raised)} sent for review · ${K9.num(h.decided)} decided · ${K9.num(h.pending)} waiting`),

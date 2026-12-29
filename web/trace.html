@@ -31,7 +31,7 @@ const GOV = new Set(["ShieldChain", "ZeroTrust", "ToolCallScreen", "ToolResultSc
 
 if (qs.get("app") || qs.get("project")) $("back").href = `/app?${qs.toString()}`;   // back to the same app or project
 
-function markClass(type) { return type === "LLMCall" ? "LLMCall" : type === "HIL" ? "HIL" : GOV.has(type) ? "gov" : "other"; }
+function markClass(type) { return type === "LLMCall" ? "LLMCall" : type === "HIL" || type === "Decision" ? "HIL" : GOV.has(type) ? "gov" : "other"; }
 
 function markTitle(e) {
   if (K9.isGuardian(e) && e.verdict) {
@@ -47,6 +47,8 @@ function markTitle(e) {
   if (e.type === "HIL") return `HIL ${e.phase}: ${e.queue || ""} ${e.decision || ""}`.trim();
   if (e.type === "ShieldChain") return `Shield ${e.gate}: ${e.blocked_by ? "blocked by the " + K9.checkName(e.blocked_by) : "passed"}`;
   if (e.type === "ToolCall") return `tool ${e.tool || "?"} on ${e.connector || "?"}: ${e.ok === false ? "failed" + (e.error_type ? " (" + e.error_type + ")" : "") : "answered"}, ${e.latency_ms ?? "?"} ms`;
+  if (e.type === "Decision") return K9.decisionText(e);
+  if (e.type === "GuardianReexamined") return `Guardian second look: ${{ overruled: "cleared it", confirmed: "confirmed the refusal" }[e.decision] || e.decision || "?"}`;
   if (e.type === "ImageRead") return `picture ${e.status === "unavailable" ? "could not be read" : `read: ${K9.num(e.chars)} characters`}`;
   return e.type;
 }
@@ -71,7 +73,8 @@ async function init() {
   for (const e of calls) if (typeof e.cost === "number") cost[e.currency || "USD"] = (cost[e.currency || "USD"] || 0) + e.cost;
   const first = events[0];
   const where = [first.app, first.project ? `project ${first.project}` : "", first.env || ""].filter(Boolean).join(" · ");
-  lede.append(K9.status(worst), ` · ${where} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`,
+  const declined = events.find(e => e.type === "Decision" && e.decision === "decline");
+  lede.append(K9.status(worst), declined ? ` · declined by the rules${declined.rule ? ` (${declined.rule})` : ""}` : "", ` · ${where} · started ${K9.when(events[0].ts)} · ${K9.ms(total)} · ${events.length} events`,
     ` · ${calls.length} model calls · tokens ${K9.tokens(sum("tokens_in"), counted.length, calls.length)} in / ${K9.tokens(sum("tokens_out"), counted.length, calls.length)} out`,
     Object.keys(cost).length ? ` · cost ${K9.cost(cost)}` : "");
 
@@ -93,7 +96,13 @@ async function init() {
     wf.append(row(K9.el("div", { class: "label" }, K9.el("span", { class: "lv" }, "event"), markTitle(m.ev)), track, ""));
   }
   c.append(K9.el("h2", {}, "Path"), wf,
-    K9.el("p", { class: "lede" }, "Bars: router, orchestrator, squad and agent runs. Marks: model calls (blue), governance checks (amber), people (lime). Hover for detail."));
+    K9.el("p", { class: "lede" }, "Bars: router, orchestrator, squad and agent runs. Marks: model calls (blue), governance checks (amber), people and rules decisions (lime). Hover for detail."));
+
+  const decided = events.filter(e => e.type === "Decision");
+  if (decided.length) {
+    c.append(K9.el("h2", {}, "Rules decisions"), K9.table([{ label: "Agent" }, { label: "Decision" }, { label: "Rule" }, { label: "Decided by" }],
+      decided.map(e => ({ cells: [e.agent || "–", e.decision || "–", e.rule || "no rule matched", e.by || "rules"] }))));
+  }
 
   const errs = spans.filter(s => s.status !== "ok");
   if (errs.length) {

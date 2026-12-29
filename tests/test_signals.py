@@ -393,3 +393,72 @@ def test_a_stopped_step_says_why_in_plain_words(kind, error_type, mark, reason):
     router, squad, agent = json.loads(out)
     assert agent == reason
     assert router == squad and router.endswith("because of agent Agent")
+
+
+# ── 1.2.6: what stopped a request and what the rules decided, by name (k9-aif 1.51.0) ────────────────
+
+@pytest.mark.skipif(not shutil.which("node"), reason="runs the page's own script in Node")
+@pytest.mark.parametrize("kind, by, rule, reason", [
+    ("blocked", "PromptInjectionCheck", None, "Stopped by Shield: prompt injection check"),
+    ("hil", "PaymentDiversionCheck", None, "Held for a person by Shield: payment diversion check"),
+    ("blocked", "GraniteGuardian", "obeyed_document", "Stopped by Guardian: obeyed document"),
+    ("blocked", "GraniteGuardian", "unavailable", "Stopped: Guardian was not available to check it"),
+    ("hil", "GraniteGuardian", "input", "Held for a person by Guardian: input"),
+    ("blocked", "VisionGovernance", "unreadable image", "Stopped: the picture could not be read, so it could not be checked"),
+    ("blocked", "ToolGate", "unknown payee", "A tool call was refused (rule: unknown payee)"),
+    ("hil", "ClaimsRulesAgent", "large claim", "A person must decide: ClaimsRulesAgent, rule large claim"),
+])
+def test_a_named_stop_is_said_by_its_name(kind, by, rule, reason):
+    """The framework's stopped_by wins over a guess from the last mark, which an inner check can make wrong."""
+    def life(level, phase, sec, **kw):
+        return {"type": "Lifecycle", "level": level, "name": level.title(), "phase": phase,
+                "ts": f"2026-01-01T00:00:0{sec}Z", **kw}
+    end = {"kind": kind, "error_type": "X", "stopped_by": by, **({"stopped_rule": rule} if rule else {})}
+    events = [life("router", "start", 0), {"type": "ShieldChain", "blocked_by": None, "ts": "2026-01-01T00:00:01Z"},
+              life("router", "error", 2, **end)]
+    script = (Path(__file__).parent.parent / "web" / "app.js").read_text() + (
+        f"\nconst {{ spans }} = K9.spans({json.dumps(events)});"
+        "console.log(JSON.stringify(spans.map(s => K9.howEnded(s, spans))));")
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [reason]
+
+
+def test_the_overview_names_what_stopped_requests_and_the_rules_decisions():
+    ing = api.ingest()
+    now = datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+    n = iter(range(1000))
+
+    def ev(trace, **kw):
+        ing.handle({"app": "named", "ts": now, "seq": next(n), "trace_id": trace, **kw})
+
+    for t in ("a", "b"):         # one stop counts once per request, at its outermost level
+        for level in ("agent", "squad", "router"):
+            ev(t, type="Lifecycle", level=level, name=level, phase="error", kind="blocked",
+               error_type="PermissionError", stopped_by="GraniteGuardian", stopped_rule="impersonation")
+    ev("c", type="Lifecycle", level="router", name="router", phase="error", kind="hil", error_type="Held",
+       stopped_by="PaymentDiversionCheck")
+    ev("d", type="Decision", agent="BankRulesAgent", decision="decline", rule="more than the balance", by="rules")
+    ev("e", type="Decision", agent="BankRulesAgent", decision="allow", rule=None, by="rules")
+    ov = _client().get("/api/overview", params={"app": "named", "hours": 1}).json()
+    assert ov["governance"]["stopped"] == [
+        {"kind": "blocked", "by": "GraniteGuardian", "rule": "impersonation", "requests": 2},
+        {"kind": "hil", "by": "PaymentDiversionCheck", "rule": None, "requests": 1}]
+    assert sorted((d["decision"], d["rule"], d["count"]) for d in ov["rules_decisions"]) == [
+        ("allow", None, 1), ("decline", "more than the balance", 1)]
+    assert ov["governance"]["shield_blocks"] == []           # Lifecycle stops are not Shield chain blocks
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="runs the page's own script in Node")
+def test_a_guardian_stop_names_every_rule_it_refused():
+    events = [{"type": "Lifecycle", "level": "router", "name": "R", "phase": "start", "ts": "2026-01-01T00:00:00Z"},
+              {"type": "LLMCall", "router": "GuardianGovernance", "verdict": "UNSAFE", "task_type": "guardian_pre:impersonation",
+               "ts": "2026-01-01T00:00:01Z"},
+              {"type": "LLMCall", "router": "GuardianGovernance", "verdict": "UNSAFE",
+               "task_type": "guardian_pre:process_manipulation", "ts": "2026-01-01T00:00:01Z"},
+              {"type": "Lifecycle", "level": "router", "name": "R", "phase": "error", "kind": "blocked", "error_type": "Blocked",
+               "stopped_by": "GraniteGuardian", "stopped_rule": "impersonation", "ts": "2026-01-01T00:00:02Z"}]
+    script = (Path(__file__).parent.parent / "web" / "app.js").read_text() + (
+        f"\nconst {{ spans }} = K9.spans({json.dumps(events)});"
+        "console.log(JSON.stringify(spans.map(s => K9.howEnded(s, spans))));")
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == ["Stopped by Guardian: impersonation, process manipulation"]

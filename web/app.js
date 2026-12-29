@@ -57,7 +57,10 @@ const K9 = {
           if (open[i].level === e.level && open[i].name === e.name) {
             const s = open.splice(i, 1)[0];
             s.end = e.duration_ms !== undefined ? s.start + e.duration_ms : at;
-            if (e.phase === "error") { s.status = e.kind || "failure"; s.errorType = e.error_type || ""; }
+            if (e.phase === "error") {
+              s.status = e.kind || "failure"; s.errorType = e.error_type || "";
+              s.stoppedBy = e.stopped_by || ""; s.stoppedRule = e.stopped_rule || "";   // k9-aif 1.51.0
+            }
             break;
           }
         }
@@ -81,6 +84,25 @@ const K9 = {
     const [phase, risk] = String(e.task_type || "").split(":");
     return risk ? risk.replace(/_/g, " ") : phase === "guardian_post" ? "unsafe output" : "unsafe input";
   },
+  // What stopped a request, by the name the framework gave it (k9-aif 1.51.0 stopped_by, stopped_rule).
+  stopName(by, rule, kind) {
+    if (!by) return "";
+    const r = rule ? String(rule).replace(/_/g, " ") : "";
+    if (/Check$/.test(by)) return `${kind === "hil" ? "Held for a person by" : "Stopped by"} Shield: ${K9.checkName(by)}`;
+    if (by === "GraniteGuardian") {
+      if (r === "unavailable") return "Stopped: Guardian was not available to check it";
+      return `${kind === "hil" ? "Held for a person by" : "Stopped by"} Guardian${r ? ": " + r : ""}`;
+    }
+    if (by === "VisionGovernance") return "Stopped: the picture could not be read, so it could not be checked";
+    if (by === "ToolGate") return `${kind === "hil" ? "A tool call is held for a person" : "A tool call was refused"}${r ? " (rule: " + r + ")" : ""}`;
+    return `${kind === "hil" ? "A person must decide" : "Stopped"}: ${by}${r ? ", rule " + r : ""}`;
+  },
+  // A rules agent's decision (k9-aif 1.51.0 Decision event), in plain words.
+  decisionText(e) {
+    const what = { allow: "allowed", decline: "declined", hil: "sent to a person", answer: "answered",
+                   approved: "approved by a person", rejected: "rejected by a person" }[e.decision] || e.decision || "?";
+    return `rules decision: ${what}${e.rule ? ` (rule: ${e.rule})` : " (no rule matched)"}${e.by === "unavailable" ? ", rules engine not available" : ""}`;
+  },
   // Refusals with an exception class of their own.
   refusals: {
     ToolCallDenied: "A tool call was refused",
@@ -100,6 +122,16 @@ const K9 = {
       let origin = inner;
       for (let next = innerOf(origin); next; next = innerOf(origin)) origin = next;
       return `${{ blocked: "Stopped", hil: "Waiting" }[s.status] || "Failed"} because of ${origin.level} ${origin.name}`;
+    }
+    if (s.stoppedBy && s.status !== "failure") {
+      // Guardian checks several rules at once: name every one it refused here, the named one first
+      if (s.stoppedBy === "GraniteGuardian" && s.stoppedRule !== "unavailable") {
+        const named = s.stoppedRule ? String(s.stoppedRule).replace(/_/g, " ") : "";
+        const refused = s.marks.map(m => m.ev).filter(e => K9.isGuardian(e) && e.verdict === "UNSAFE").map(K9.guardianCheck);
+        const all = [...new Set([named, ...refused].filter(Boolean))];
+        if (all.length > 1) return `${s.status === "hil" ? "Held for a person by" : "Stopped by"} Guardian: ${all.join(", ")}`;
+      }
+      return K9.stopName(s.stoppedBy, s.stoppedRule, s.status);
     }
     if (s.status === "hil") return "A person must decide";
     if (s.status !== "blocked") return s.errorType ? `Failed with an error (${s.errorType})` : "Failed with an error";

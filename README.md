@@ -23,6 +23,11 @@ trial).
 
 ## Release status
 
+1.2.6: what stopped a request is named by the framework, not guessed from the last check that ran (k9-aif 1.51.0
+`stopped_by`, `stopped_rule`): the Overview counts it once per request ("Stopped by Guardian: impersonation"), and a
+rules agent's decisions get their own table ("declined", rule "more than the balance"; k9-aif 1.51.0 `Decision`), on
+the Overview and on a request's page. With an older k9-aif both tables stay empty and the old guess still applies.
+
 1.2.5: a request's timeline names each tool a connector ran (k9-aif 1.50.0 `ToolCall`: tool, connector, time, whether it answered).
 
 1.2.4: the pane lines up each application's requests, blocked and to-a-person counts in columns under its project.

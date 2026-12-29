@@ -90,7 +90,8 @@ def row_for(event: Any) -> Dict[str, Any]:
         "tokens_in": _int(event.get("tokens_in")),
         "tokens_out": _int(event.get("tokens_out")),
         "duration_ms": _int(duration),
-        "blocked_by": _short(event.get("blocked_by"), 120),
+        # 1.2.6: a Lifecycle error names what stopped it (k9-aif 1.51.0 stopped_by)
+        "blocked_by": _short(event.get("blocked_by") or (event.get("stopped_by") if kind == "Lifecycle" else None), 120),
         "allowed": allowed if isinstance(allowed, bool) else None,
         "queue": _short(event.get("queue"), 120),
         "decision": _short(event.get("decision"), 60),
@@ -346,6 +347,26 @@ class SqlEventStore(EventStore):
                 .group_by(e.c.blocked_by).order_by(func.count().desc()))]
             zero_trust_denies = conn.execute(select(func.count()).where(
                 w & (e.c.type == "ZeroTrust") & (e.c.allowed == False))).scalar_one()          # noqa: E712
+            # 1.2.6: what stopped each request, once per request (its outermost stop), and the rules agents'
+            # decisions (k9-aif 1.51.0 stopped_by / stopped_rule and Decision events)
+            outermost: Dict[str, Any] = {}
+            for tid, kind_, by, body, seq in conn.execute(
+                    select(e.c.trace_id, e.c.kind, e.c.blocked_by, e.c.body, e.c.seq).where(
+                        w & (e.c.type == "Lifecycle") & (e.c.phase == "error") & e.c.blocked_by.is_not(None))
+                    .order_by(e.c.ts, e.c.seq)):
+                outermost[tid] = (kind_, by, (body or {}).get("stopped_rule"))
+            stops: Dict[Any, int] = {}
+            for key in outermost.values():
+                stops[key] = stops.get(key, 0) + 1
+            stopped = [{"kind": k, "by": b, "rule": r, "requests": n}
+                       for (k, b, r), n in sorted(stops.items(), key=lambda kv: -kv[1])]
+            rules: Dict[Any, int] = {}
+            for name, body in conn.execute(select(e.c.name, e.c.body).where(w & (e.c.type == "Decision"))):
+                body = body or {}
+                key = (name or "–", str(body.get("decision") or "–"), body.get("rule"), str(body.get("by") or "rules"))
+                rules[key] = rules.get(key, 0) + 1
+            rules_decisions = [{"agent": a, "decision": d, "rule": r, "by": b, "count": n}
+                               for (a, d, r, b), n in sorted(rules.items(), key=lambda kv: -kv[1])]
             agents_blocked = conn.execute(select(func.count()).where(
                 w & (e.c.type == "Lifecycle") & (e.c.level == "agent") & (e.c.kind == "blocked"))).scalar_one()
 
@@ -401,7 +422,8 @@ class SqlEventStore(EventStore):
                                 for (r, st, mo), n in sorted(routing.items(), key=lambda kv: -kv[1])],
                     "default_fallbacks": fallbacks},
             "governance": {"shield_blocks": shield, "zero_trust_denies": zero_trust_denies,
-                           "agents_blocked": agents_blocked},
+                           "agents_blocked": agents_blocked, "stopped": stopped},
+            "rules_decisions": rules_decisions,
             "hil": {"raised": sum(raised.values()), "by_queue": raised, "decided": sum(decisions.values()),
                     "decisions": decisions, "pending": len(raised_ids - resumed_ids),
                     "median_wait_ms": int(statistics.median(waits)) if waits else None},
