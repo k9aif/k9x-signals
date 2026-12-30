@@ -88,7 +88,7 @@ class InvoiceAgent(BaseAgent):
                                                metadata={"agent": "InvoiceAgent"}), max_retries=1)
         if payload.get("fail"):
             raise RuntimeError("model unreachable")
-        if payload.get("amount", 0) > 10000:
+        if payload.get("amount", 0) > 10000 and not payload.get("hil_decision"):
             raise RequiresHIL("amount over the limit", queue="ap-review")
         return {"output": "approved"}
 
@@ -128,17 +128,6 @@ class _ToSignals:
         pass
 
 
-class _Store:
-    def __init__(self):
-        self.done = []
-
-    def finish_hil_resume(self, cid):
-        self.done.append(cid)
-
-    def release_hil_resume(self, cid):
-        pass
-
-
 def _run_application(tmp_path):
     bus = _ToSignals(api.ingest())
 
@@ -149,8 +138,10 @@ def _run_application(tmp_path):
 
     cfg = {"k9_env": "test", "signals": {"enabled": True, "app": "ap-demo", "sink": "to-signals"},
            "router": {"messaging": False, "routes": {"ap.invoice": "AP"}}, "hil": {"db_path": str(tmp_path / "h.db")}}
-    hil = BaseHILOrchestrator(config={}, message_bus=bus, state_store=None)
+    store = RoutingStateStore(SQLiteDatabaseStorage(db_path=str(tmp_path / "h.db")))      # shared, as in production
+    hil = BaseHILOrchestrator(config={}, message_bus=bus, state_store=store)
     router = K9EventRouter(config=cfg)
+    router.state_store = store
     router.register_orchestrator("AP", APOrchestrator(cfg, hil))
     router.route({"event_type": "ap.invoice", "job_id": "ok-1", "amount": 10})
     router.route({"event_type": "ap.invoice", "job_id": "ok-2", "amount": 20})
@@ -191,11 +182,11 @@ def test_the_overview_counts_are_what_the_application_did(tmp_path):
                      "mean_ms": agent["mean_ms"], "llm_calls": 4, "tokens": 480}
 
     # the person decides; the resume shows as decided, and the request's path continues
-    router.state_store = _Store()
-    created = datetime.utcnow() - timedelta(minutes=7)
-    router._resume(pending["correlation_id"], {"payload": {"event_type": "ap.invoice", "job_id": "hil-1",
-                                                           "amount": 50}, "created_at": created},
-                   {"action": "complete", "actor": "maria", "comment": "called the vendor"})
+    cid, decision = pending["correlation_id"], {"action": "complete", "actor": "maria", "comment": "called the vendor"}
+    decision["correlation_id"] = cid
+    case = router.state_store.get_hil_pending(cid)
+    assert router.state_store.begin_hil_resume(cid, decision)
+    router._resume(cid, {**case, "created_at": datetime.utcnow() - timedelta(minutes=7)}, decision)
     SignalSinkFactory.sink().flush(3)
     ov = _client().get("/api/overview", params={"app": "ap-demo", "hours": 1}).json()
     assert ov["hil"]["pending"] == 0 and ov["hil"]["decisions"] == {"complete": 1}
@@ -336,6 +327,28 @@ def _request(ingest, app, trace_id, *, project=None, team=None, env=None, fail=F
         if phase == "error":
             e.update(kind="failure", error_type="RuntimeError")
         ingest.handle(e)
+
+
+def test_search_finds_a_request_by_its_id_in_every_application_and_all_history():
+    ing = api.ingest()
+    wanted = "satan-edited:clean_claim-b6c9f8abcf0d"
+    _request(ing, "satan", wanted, env="prod", fail=True)
+    _request(ing, "satan", "satan-corpus:cleanXclaim-111111111111")       # "_" is a character of the id, not a wildcard
+    _request(ing, "intake", "doc-77")
+    old = _event(app="intake", type="Lifecycle", trace_id="doc-old-1", ts="2020-01-01T00:00:00+00:00")
+    ing.handle(old)
+    c = _client()
+
+    def ids(q):
+        return sorted(t["trace_id"] for t in c.get("/api/search", params={"q": q}).json()["traces"])
+    assert ids(wanted) == ids(f"  {wanted} ") == ids("B6C9F8") == ids("clean_claim") == [wanted]
+    assert ids("doc-") == ["doc-77", "doc-old-1"]                            # any application, any age
+    assert ids("%%%") == ids("no-such-id") == []
+    hit = c.get("/api/search", params={"q": wanted}).json()["traces"][0]
+    assert (hit["app"], hit["env"], hit["status"], hit["events"], hit["root"]) == ("satan", "prod", "failure", 4, "router router")
+    assert c.get("/api/search", params={"q": " ab "}).status_code == 422
+    assert c.get("/api/search", params={"q": "x" * 121}).status_code == 422
+    assert TestClient(api.app).get("/api/search", params={"q": wanted}).status_code == 401
 
 
 def test_applications_are_discovered_with_their_project_and_environments():

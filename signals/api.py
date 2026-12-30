@@ -10,6 +10,7 @@ read-only viewer; both see the same views in this release).
     GET /api/apps?hours=                applications with events (with hours: requests by status)
     GET /api/overview?app=&hours=24     counts for one application over a period
     GET /api/traces?app=&hours=&status= recent requests, newest first
+    GET /api/search?q=                  requests by id, whole or part
     GET /api/trace/{trace_id}           every event of one request, in order
 """
 
@@ -164,6 +165,16 @@ def traces(app_name: Optional[str] = Query(None, alias="app"), project: Optional
     since, until = window(_hours(hours))
     return {"traces": store().traces(app_name, since, until, limit=limit, status=status,
                                      project=project, env=env)}
+
+
+@app.get("/api/search")
+def search(q: str, limit: int = 50, user: str = Depends(login)):
+    """Requests by id, whole or part of it, in every application and all the history kept."""
+    text = q.strip()
+    if not 3 <= len(text) <= 120:
+        raise HTTPException(422, "Type at least 3 characters of the request id" if len(text) < 3
+                            else "A request id has at most 120 characters")
+    return {"traces": store().search(text, limit=limit)}
 
 
 @app.get("/api/trace/{trace_id}")

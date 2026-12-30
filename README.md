@@ -23,6 +23,9 @@ trial).
 
 ## Release status
 
+1.3.0: Search requests. Paste a request's id, or part of it, above Recent requests; it is found in every application and
+in all the history kept, whatever period or environment is chosen.
+
 1.2.6: what stopped a request is named by the framework, not guessed from the last check that ran (k9-aif 1.51.0
 `stopped_by`, `stopped_rule`): the Overview counts it once per request ("Stopped by Guardian: impersonation"), and a
 rules agent's decisions get their own table ("declined", rule "more than the balance"; k9-aif 1.51.0 `Decision`), on
@@ -95,6 +98,7 @@ Tests: `pip install -r requirements-dev.txt && pytest tests -q`.
 | `GET /api/apps?hours=&env=` | Applications seen, with their project, team and environments; with `hours`, each one's requests in that period by outcome |
 | `GET /api/overview?app=&project=&env=&hours=` | The Overview figures for one app or one project over a period (`app` or `project` required), optionally one environment |
 | `GET /api/traces?app=&project=&env=&hours=&status=&limit=` | Recent requests of one app or project with their outcome, application and environment |
+| `GET /api/search?q=&limit=` | Requests whose id contains `q` (3 characters or more, any case), newest first, in every application and all the history kept |
 | `GET /api/trace/{trace_id}` | Every event of one request, in order |
 
 License: Apache-2.0.

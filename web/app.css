@@ -64,6 +64,9 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--band); b
 .login input { display: block; width: 100%; font: inherit; padding: 8px 10px; margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 6px; }
 .btn { font: inherit; background: var(--blue); color: #fff; border: 0; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
 .btn.plain { background: #fff; color: var(--blue); border: 1px solid var(--line); padding: 4px 12px; font-size: 13px; }
+.search { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.search input { font: inherit; font-size: 14px; flex: 1 1 260px; max-width: 520px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.search [hidden] { display: none; }
 .err { color: var(--failure); min-height: 1.5em; }
 footer { color: var(--muted); font-size: 12.5px; padding: 16px 28px; border-top: 1px solid var(--line); }
 

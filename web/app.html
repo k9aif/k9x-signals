@@ -43,6 +43,7 @@
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let traceFilter = null;
+let searchText = (params.get("q") || "").trim();
 // What the Overview shows: one application, or every application of a project (declared by each application in
 // its own signals: block, k9-aif 1.42 or later; Signals discovers them from the events).
 let current = null;                        // {kind: "app" | "project", name}
@@ -144,11 +145,61 @@ function load() {
   return render().catch(e => $("content").replaceChildren(K9.el("div", { class: "err" }, `Could not show this application: ${e.message || e}`)));
 }
 
+// The address of what is shown, search included, so Back from a request returns to it.
+function pageUrl() { return `/app?${pageQuery()}`; }
+function pageQuery() {
+  const env = $("env").value;
+  return `${current.kind}=${encodeURIComponent(current.name)}${env ? `&env=${encodeURIComponent(env)}` : ""}&hours=${$("hours").value}`
+    + (searchText ? `&q=${encodeURIComponent(searchText)}` : "");
+}
+
+function requestTable(traces, showApp, showEnv, empty) {
+  const head = [{ label: "Started" }, { label: "Request" }];
+  if (showApp) head.push({ label: "Application" });
+  if (showEnv) head.push({ label: "Environment" });
+  head.push({ label: "Entry" }, { label: "Status" }, { label: "Model calls", num: 1 }, { label: "Tokens", num: 1 }, { label: "Events", num: 1 }, { label: "Duration", num: 1 });
+  return K9.table(head,
+    traces.map(t => ({
+      cells: [K9.when(t.started), t.trace_id, ...(showApp ? [t.app || "–"] : []), ...(showEnv ? [t.env || "–"] : []),
+              t.root || "–", K9.status(t.status), K9.num(t.llm_calls), K9.num(t.tokens), K9.num(t.events), K9.ms(t.duration_ms)],
+      onclick: () => { location.href = `/trace/${encodeURIComponent(t.trace_id)}?${pageQuery()}`; },
+    })), { empty });
+}
+
+// Search requests: by id, whole or part, in every application and all the history kept.
+function searchSection() {
+  const input = K9.el("input", { type: "search", id: "q", maxlength: 120, placeholder: "Paste a request id, or part of one", "aria-label": "Request id" });
+  input.value = searchText;
+  const clear = K9.el("button", { type: "button", class: "btn plain" }, "Clear");
+  const found = K9.el("div", { "aria-live": "polite" });
+  async function run() {
+    const asked = searchText;
+    history.replaceState(null, "", pageUrl());
+    clear.hidden = !asked;
+    if (!asked) { found.replaceChildren(); return; }
+    let shown;
+    try {
+      const { traces } = await K9.get(`/api/search?q=${encodeURIComponent(asked)}&limit=50`);
+      shown = [K9.el("p", { class: "lede" }, !traces.length ? "" : traces.length === 1 ? "1 request found. Click it to see what happened."
+                 : `${traces.length === 50 ? "The newest 50 requests" : `${traces.length} requests`} found. Click one to see what happened.`),
+               requestTable(traces, true, traces.some(t => t.env), `No request kept here has "${asked}" in its id.`)];
+    } catch (e) { shown = [K9.el("div", { class: "err" }, String(e.message || e))]; }
+    if (asked === searchText) found.replaceChildren(...shown);     // a slower, older search never replaces a newer one
+  }
+  clear.addEventListener("click", () => { searchText = input.value = ""; run(); input.focus(); });
+  input.addEventListener("input", () => { if (!input.value) { searchText = ""; run(); } });
+  const form = K9.el("form", { class: "search", role: "search", on: { submit: ev => { ev.preventDefault(); searchText = input.value.trim(); run(); } } },
+    input, K9.el("button", { class: "btn" }, "Search"), clear);
+  run();
+  return [K9.el("h2", {}, "Search requests"),
+          K9.el("p", { class: "lede" }, "In every application and all the history kept, whatever is chosen above."), form, found];
+}
+
 async function render() {
   const hours = $("hours").value, env = $("env").value;
   const target = `${current.kind}=${encodeURIComponent(current.name)}${env ? `&env=${encodeURIComponent(env)}` : ""}`;
   const app = current.kind === "app" ? current.name : null;
-  history.replaceState(null, "", `/app?${target}&hours=${hours}`);
+  history.replaceState(null, "", pageUrl());
   $("title").textContent = current.kind === "project" ? `Project ${current.name}` : current.name;
   $("lede").textContent = (current.kind === "project"
     ? "Every application of this project, together"
@@ -166,6 +217,8 @@ async function render() {
     figure(K9.cost(ov.llm.cost), "model cost (priced models)"),
     figure(K9.num(h.pending), "waiting for a person"), figure(K9.ms(h.median_wait_ms), "median wait for a decision")));
 
+  c.append(...searchSection());
+
   c.append(K9.el("h2", {}, "Recent requests"));
   const filters = K9.el("div", { class: "filters" });
   for (const [key, label] of [[null, "all"], ["failure", "failed"], ["blocked", "blocked"], ["hil", "went to a person"], ["ok", "completed"]]) {
@@ -174,17 +227,7 @@ async function render() {
   c.append(filters);
   const q = `/api/traces?${target}&hours=${hours}&limit=50${traceFilter ? `&status=${traceFilter}` : ""}`;
   const { traces } = await K9.get(q);
-  const showApp = !app, showEnv = !env && traces.some(t => t.env);
-  const head = [{ label: "Started" }, { label: "Request" }];
-  if (showApp) head.push({ label: "Application" });
-  if (showEnv) head.push({ label: "Environment" });
-  head.push({ label: "Entry" }, { label: "Status" }, { label: "Model calls", num: 1 }, { label: "Tokens", num: 1 }, { label: "Events", num: 1 }, { label: "Duration", num: 1 });
-  c.append(K9.table(head,
-    traces.map(t => ({
-      cells: [K9.when(t.started), t.trace_id, ...(showApp ? [t.app || "–"] : []), ...(showEnv ? [t.env || "–"] : []),
-              t.root || "–", K9.status(t.status), K9.num(t.llm_calls), K9.num(t.tokens), K9.num(t.events), K9.ms(t.duration_ms)],
-      onclick: () => { location.href = `/trace/${encodeURIComponent(t.trace_id)}?${target}&hours=${hours}`; },
-    })), { empty: "No requests in this period." }));
+  c.append(requestTable(traces, !app, !env && traces.some(t => t.env), "No requests in this period."));
 
   const two = K9.el("div", { class: "two" });
   const left = K9.el("div"), right = K9.el("div");

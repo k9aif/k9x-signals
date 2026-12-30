@@ -30,6 +30,7 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 - A request's status is its worst outcome: failure > blocked > hil > ok.
 - A failure is counted once, at the deepest level it reached (`LEVEL_DEPTH`), never per level.
 - Events of one trace are ordered by `(ts, seq, id)`; `seq` comes from the framework.
+- Search is by request id only, across every application and all the history kept; the store has no content to search.
 - Duplicates are stored once (`event_hash`). An invalid event raises `PermanentMessageError`.
 - No content in the store: the framework sink strips it at `capture: metadata`; do not add
   fields that carry prompts, outputs or HIL comments.

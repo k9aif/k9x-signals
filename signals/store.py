@@ -140,6 +140,11 @@ class EventStore(ABC):
         """The most recent requests of an application or a project, newest first, with their status."""
 
     @abstractmethod
+    def search(self, text: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """Requests whose id contains ``text`` (any case), newest first, in the shape of ``traces()``: every
+        application and everything still kept, since who has an id may not know where or when it ran."""
+
+    @abstractmethod
     def trace(self, trace_id: str) -> List[Dict[str, Any]]:
         """Every event of one request, in order."""
 
@@ -434,8 +439,15 @@ class SqlEventStore(EventStore):
     def traces(self, app: Optional[str], since: datetime, until: datetime, limit: int = 50,
                status: Optional[str] = None, *, project: Optional[str] = None,
                env: Optional[str] = None) -> List[Dict[str, Any]]:
+        return self._list(self._window(app, since, until, project, env), limit, status)
+
+    def search(self, text: str, limit: int = 50) -> List[Dict[str, Any]]:
+        # autoescape: an id may hold "_" or "%", which LIKE would read as wildcards
+        return self._list(func.lower(self.events.c.trace_id).contains(text.lower(), autoescape=True), limit)
+
+    def _list(self, where, limit: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
         e = self.events
-        w = self._window(app, since, until, project, env) & e.c.trace_id.is_not(None)
+        w = where & e.c.trace_id.is_not(None)
         q = (select(e.c.trace_id, func.min(e.c.ts), func.max(e.c.ts), func.count(),
                     func.sum(_case(e.c.type == "LLMCall")),
                     func.sum(func.coalesce(e.c.tokens_in, 0) + func.coalesce(e.c.tokens_out, 0)),
