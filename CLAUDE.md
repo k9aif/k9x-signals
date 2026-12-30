@@ -35,7 +35,8 @@ another app. Not itself an application built on K9-AIF in the Router → Agent s
 - No content in the store: the framework sink strips it at `capture: metadata`; do not add
   fields that carry prompts, outputs or HIL comments.
 - Read-only API; links to other apps open in a new tab.
-- The landing shows only the read-only demo login, and only with `SIGNALS_DEMO_PUBLIC=on`; never the admin's.
+- The landing and the sign-in page show only the read-only demo login, and only with `SIGNALS_DEMO_PUBLIC=on`; never the admin's.
+- Sign-in leads on to the page that was asked for (`next`), and only to this site's own pages (`own_page()`).
 - Projects, teams and environments are discovered from the events (labels the application declares in its
   `signals:` block, k9-aif 1.42.0); never an admin list. Topics are per application, so an application name is
   unique organization-wide.

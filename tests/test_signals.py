@@ -284,6 +284,18 @@ def test_the_landing_shows_the_demo_login_only_when_public_and_never_the_admins(
     assert c.get("/api/me").json()["role"] == "viewer"
 
 
+def test_sign_in_leads_to_the_page_that_was_asked_for_and_never_off_this_site():
+    c = TestClient(api.app)
+    asked = "/trace/satan-edited%3Aclean_claim-abc?app=k9x_satan&hours=24&q=satan-edited%3Aclean_claim-abc"
+    login = c.get(asked, follow_redirects=False).headers["location"]
+    assert login.startswith("/login?next=")
+    assert c.post("/api/login", json={"username": "viewer", "password": "test-viewer"}).status_code == 200
+    back = c.get(login, follow_redirects=False).headers["location"]
+    assert back.replace("%3A", ":") == asked.replace("%3A", ":")
+    for bad in ("https://evil.example", "//evil.example", "/\\evil.example", "/trace//evil.example", "javascript:alert(1)", "/api/apps", ""):
+        assert c.get("/login", params={"next": bad}, follow_redirects=False).headers["location"] == "/app", bad
+
+
 def test_viewer_reads_and_scripts_use_basic_with_the_header():
     c = TestClient(api.app)
     assert c.post("/api/login", json={"username": "viewer", "password": "test-viewer"}).status_code == 200

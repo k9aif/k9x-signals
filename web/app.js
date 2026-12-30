@@ -4,7 +4,7 @@
 const K9 = {
   async get(url) {
     const r = await fetch(url, { credentials: "same-origin" });
-    if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+    if (r.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; throw new Error("signed out"); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     return r.json();
   },

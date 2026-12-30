@@ -16,16 +16,23 @@
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <div class="err" id="err"></div>
     <button class="btn" type="submit">Sign in</button>
+    <p class="lede" id="demo" hidden></p>
   </form>
 </main>
 <script>
 "use strict";
+fetch("/api/public").then(r => r.json()).then(({ demo }) => {
+  if (!demo) return;
+  const p = document.getElementById("demo");
+  p.textContent = `Demo login: ${demo.user} / ${demo.password} (read-only)`;
+  p.hidden = false;
+}).catch(() => {});
 document.getElementById("f").addEventListener("submit", async ev => {
   ev.preventDefault();
   const fd = new FormData(ev.target);
   const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: fd.get("username"), password: fd.get("password") }) });
-  if (r.ok) { location.href = "/app"; return; }
+  if (r.ok) { location.reload(); return; }   // signed in: the server sends /login on to the page that was asked for
   document.getElementById("err").textContent = (await r.json().catch(() => ({}))).detail || "Sign-in failed";
 });
 </script>

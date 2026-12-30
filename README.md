@@ -23,6 +23,9 @@ trial).
 
 ## Release status
 
+1.3.1: a link to a request leads to that request, through sign-in too: a visitor who is not signed in lands on the page
+the link names once they are. The sign-in page shows the demo login when it is made public.
+
 1.3.0: Search requests. Paste a request's id, or part of it, above Recent requests; it is found in every application and
 in all the history kept, whatever period or environment is chosen.
 
@@ -67,8 +70,8 @@ their token limit or were retried, and how the router chose the model, on the Ov
 
 ## Pages
 
-`/` is the public landing page (what Signals shows, how it works, the demo login when made public). `/app`, after
-sign-in: a pane with every application on the left, its Overview on the right. `/trace/<id>`: one request as a
+`/` is the public landing page (what Signals shows, how it works, the demo login when made public). `/login`
+shows that demo login too and leads on to the page that was asked for. `/app`, after sign-in: a pane with every application on the left, its Overview on the right. `/trace/<id>`: one request as a
 timeline.
 
 **Projects, teams and environments.** Discovered from the events, never entered by hand. The topic is per

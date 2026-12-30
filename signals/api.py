@@ -24,6 +24,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -238,9 +239,18 @@ def _html(name: str) -> HTMLResponse:
     return HTMLResponse(_ASSET_URL.sub(lambda m: f"{m.group(1)}?v={asset_tag()}", text), headers=NO_STORE)
 
 
-def _page(name: str, user: Optional[str]):
+_OWN_PAGE = re.compile(r"/(app|trace/[^/\\?]+)(\?.*)?")
+
+
+def own_page(target: Optional[str]) -> str:
+    """Where to go after signing in: the page asked for when it is one of this site's own, else the Overview."""
+    return target if target and _OWN_PAGE.fullmatch(target) else "/app"
+
+
+def _page(name: str, user: Optional[str], request: Request):
     if not user:
-        return RedirectResponse("/login", status_code=303, headers=NO_STORE)
+        asked = quote(request.url.path, safe="/") + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(f"/login?next={quote(asked, safe='')}", status_code=303, headers=NO_STORE)
     return _html(name)
 
 
@@ -251,19 +261,19 @@ def landing():
 
 
 @app.get("/app")
-def overview_page(user: Optional[str] = Depends(current_user)):
-    return _page("app.html", user)
+def overview_page(request: Request, user: Optional[str] = Depends(current_user)):
+    return _page("app.html", user, request)
 
 
 @app.get("/trace/{trace_id}")
-def trace_page(trace_id: str, user: Optional[str] = Depends(current_user)):
-    return _page("trace.html", user)
+def trace_page(trace_id: str, request: Request, user: Optional[str] = Depends(current_user)):
+    return _page("trace.html", user, request)
 
 
 @app.get("/login")
-def login_page(user: Optional[str] = Depends(current_user)):
+def login_page(next: Optional[str] = None, user: Optional[str] = Depends(current_user)):
     if user:
-        return RedirectResponse("/app", status_code=303, headers=NO_STORE)
+        return RedirectResponse(own_page(next), status_code=303, headers=NO_STORE)
     return _html("login.html")
 
 
